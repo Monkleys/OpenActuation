@@ -58,16 +58,20 @@ starts CI on its pull request and the release pipeline on its tag with `workflow
 2. **CI**: the full CI workflow runs again on the tagged commit.
 3. **Draft**: a draft release is created, with the changelog section as its notes.
 4. **Build**: Windows (x86_64), macOS (universal) and Linux (x86_64, built on Ubuntu 22.04 for
-   older glibc) archives are built with `--locked`, from scratch, and uploaded with SHA-256
-   checksums. The Linux job also builds a .deb with `cargo deb`, which installs the udev rules
-   from `packaging/linux`. Once the repository is public, each archive also gets a signed build
-   provenance attestation:
+   older glibc) archives are built with `--locked`, from scratch, with SHA-256 checksums. The
+   Linux job also builds a .deb with `cargo deb`, which installs the udev rules from
+   `packaging/linux`. Once the repository is public, each file also gets a signed build
+   provenance attestation (in the upload step):
 
    ```sh
    gh attestation verify openactuation-v0.2.0-x86_64-pc-windows-msvc.zip --repo Monkleys/openactuation
    ```
 
-5. **Publish**: the draft becomes the public release, only after every build succeeded.
+   The build jobs have read-only permissions: dependency build scripts run there, so they get no
+   token and can't change the release.
+5. **Upload**: a separate job, which builds nothing, checks the checksums, attests the files and
+   uploads them to the draft.
+6. **Publish**: the draft becomes the public release, only after every build succeeded.
 
 If a step fails, the release stays a draft. Fix the cause on `main`, delete the draft and the
 tag (before the repository is public; afterwards tags are protected, so release the next patch

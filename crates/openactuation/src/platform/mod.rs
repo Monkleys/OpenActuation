@@ -39,8 +39,19 @@ pub fn native() -> Box<dyn Platform> {
     Box::new(Native::default())
 }
 
+/// Lists processes only if a vendor app has something to look for on this OS: this runs every
+/// second.
 pub fn running_vendor_app(platform: &dyn Platform, apps: &[VendorApp]) -> Option<&'static str> {
-    if apps.is_empty() {
+    let patterns = |app: &VendorApp| {
+        if cfg!(windows) {
+            app.windows
+        } else if cfg!(target_os = "macos") {
+            app.macos
+        } else {
+            app.linux
+        }
+    };
+    if apps.iter().all(|app| patterns(app).is_empty()) {
         return None;
     }
     let processes = platform.processes();
@@ -55,16 +66,83 @@ pub fn running_vendor_app(platform: &dyn Platform, apps: &[VendorApp]) -> Option
             }
         })
     };
-    let patterns = |app: &VendorApp| {
-        if cfg!(windows) {
-            app.windows
-        } else if cfg!(target_os = "macos") {
-            app.macos
-        } else {
-            app.linux
-        }
-    };
     apps.iter()
         .find(|app| patterns(app).iter().any(|p| running(p)))
         .map(|app| app.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    struct Counting {
+        listed: Cell<usize>,
+        names: Vec<String>,
+    }
+
+    impl Platform for Counting {
+        fn send(&mut self, _: KeyId, _: bool, _: bool, _: MacModifiers) {}
+        fn repeat_timing(&self) -> (Duration, Duration) {
+            (Duration::ZERO, Duration::ZERO)
+        }
+        fn input_ready(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn screen_locked(&self) -> bool {
+            false
+        }
+        fn types_when_locked(&self) -> bool {
+            false
+        }
+        fn processes(&self) -> Vec<String> {
+            self.listed.set(self.listed.get() + 1);
+            self.names.clone()
+        }
+    }
+
+    const EVERYWHERE: VendorApp = VendorApp {
+        name: "Vendor",
+        windows: &["Vendor.exe"],
+        macos: &["Vendor.app/"],
+        linux: &["vendor"],
+    };
+    const NOT_HERE: VendorApp = VendorApp {
+        name: "Elsewhere",
+        windows: &[],
+        macos: &[],
+        linux: &[],
+    };
+
+    fn running(names: &[&str]) -> Counting {
+        Counting {
+            listed: Cell::new(0),
+            names: names.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn finds_a_running_vendor_app() {
+        let name = if cfg!(windows) {
+            "VENDOR.EXE"
+        } else if cfg!(target_os = "macos") {
+            "/Applications/Vendor.app/Contents/MacOS/Vendor"
+        } else {
+            "vendor"
+        };
+        let p = running(&[name]);
+        assert_eq!(running_vendor_app(&p, &[EVERYWHERE]), Some("Vendor"));
+        assert_eq!(
+            running_vendor_app(&running(&["other"]), &[EVERYWHERE]),
+            None
+        );
+    }
+
+    #[test]
+    fn does_not_list_processes_with_nothing_to_look_for() {
+        let p = running(&["anything"]);
+        assert_eq!(running_vendor_app(&p, &[]), None);
+        assert_eq!(running_vendor_app(&p, &[NOT_HERE]), None);
+        assert_eq!(p.listed.get(), 0);
+    }
 }

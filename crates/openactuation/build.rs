@@ -34,7 +34,10 @@ fn mime(path: &Path) -> Option<&'static str> {
 }
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+    // at run time: `env!` would keep the path from when this script was compiled, which goes
+    // stale if the checkout moves and cargo reuses the compiled script
+    let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
+        .join("ui");
     println!("cargo:rerun-if-changed=ui");
     let mut files = Vec::new();
     walk(&root, &mut files);

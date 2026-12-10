@@ -45,11 +45,14 @@ mod tests {
         }
     }
 
-    /// The page names its images and fonts in CSS and HTML; a renamed or deleted file would only
-    /// show up as a missing picture in the running app.
+    /// The page names its images and fonts in its HTML, CSS and script; a renamed or deleted file
+    /// would only show up as a missing picture in the running app.
     #[test]
     fn every_asset_the_page_uses_is_built_in() {
-        let page = std::str::from_utf8(get("/").unwrap().0).unwrap();
+        let page: String = ["/", "/app.css", "/app.js"]
+            .iter()
+            .map(|f| std::str::from_utf8(get(f).unwrap().0).unwrap())
+            .collect();
         let mut seen = 0;
         for (i, _) in page.match_indices("assets/") {
             let path: String = page[i..]
@@ -64,6 +67,46 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 10, "found only {seen} asset paths in the page");
+    }
+
+    fn page() -> &'static str {
+        std::str::from_utf8(get("/").unwrap().0).unwrap()
+    }
+
+    #[test]
+    fn the_page_has_a_strict_content_security_policy() {
+        let html = page();
+        let start = html
+            .find(r#"http-equiv="Content-Security-Policy" content=""#)
+            .expect("a CSP meta tag");
+        let csp = html[start..].split('"').nth(3).unwrap();
+        assert!(csp.starts_with("default-src 'none';"), "{csp}");
+        assert!(
+            !csp.contains("unsafe-inline") && !csp.contains("unsafe-eval"),
+            "{csp}"
+        );
+        assert!(!csp.contains('*') && !csp.contains("http:") && !csp.contains("https:"));
+    }
+
+    /// The CSP blocks inline code and styles, so the page must not rely on them.
+    #[test]
+    fn the_page_has_no_inline_scripts_styles_or_handlers() {
+        let html = page();
+        assert!(!html.contains("<style"));
+        assert!(!html.contains(" style="));
+        assert!(html.contains(r#"<script src="app.js"></script>"#));
+        assert_eq!(html.matches("<script").count(), 1);
+        let lower = html.to_ascii_lowercase();
+        let handler = lower
+            .split(|c: char| c.is_whitespace())
+            .find(|w| w.starts_with("on") && w.contains('='));
+        assert_eq!(handler, None);
+    }
+
+    #[test]
+    fn serves_the_script_and_styles() {
+        assert_eq!(get("/app.js").unwrap().1, "text/javascript");
+        assert_eq!(get("/app.css").unwrap().1, "text/css");
     }
 
     #[test]

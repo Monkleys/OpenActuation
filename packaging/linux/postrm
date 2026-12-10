@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+# the package's rules are gone: stop granting access to the keyboard and to uinput
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    udevadm control --reload || true
+    udevadm trigger --subsystem-match=hidraw --subsystem-match=misc || true
+fi
+#DEBHELPER#

@@ -4,7 +4,8 @@
 
 Include your OS, keyboard model, what happened, and the log:
 `%LOCALAPPDATA%\openactuation\data\openactuation.log` on Windows,
-`~/Library/Application Support/openactuation/openactuation.log` on macOS.
+`~/Library/Application Support/openactuation/openactuation.log` on macOS,
+`~/.local/share/openactuation/openactuation.log` on Linux.
 Run with `--verbose` for more detail.
 
 ## New keyboards

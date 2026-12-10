@@ -1,0 +1,179 @@
+/* Look: the Blender renders (keyboard, panels, switches; see assets/art.json) on a desk, and drawings in
+   the same style: flat fills and ink outlines. Text is IBM Plex Sans in sentence case; values are plain
+   number fields.
+   Use: the keyboard selects what is being edited (nothing selected means all keys). The depth tube shows
+   the last key pressed against its settings, and its red line can be dragged.
+   Colours keep one meaning each: red is where a key fires, amber is a key going down, green is a key
+   that has fired. */
+@font-face { font-family: "Plex"; font-weight: 400; src: url("assets/fonts/IBMPlexSans-Regular-Latin1.woff2") format("woff2"); }
+@font-face { font-family: "Plex"; font-weight: 500; src: url("assets/fonts/IBMPlexSans-Medium-Latin1.woff2") format("woff2"); }
+@font-face { font-family: "Plex"; font-weight: 600 700; src: url("assets/fonts/IBMPlexSans-SemiBold-Latin1.woff2") format("woff2"); }
+:root {
+  --desk: #2E2B27; --on-desk: #D7CFBC; --on-desk-dim: #9C9586;
+  --paper: #EFE6CF; --paper-dark: #D9CFB6; --hatch: #B9AE95; --print: #4A463F; --ink: #262421;
+  --red: #D7301A; --amber: #E8A33D; --green: #46B95A;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--desk); color: var(--ink); font: 14px/20px "Plex", "Segoe UI", -apple-system, sans-serif; }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+button { font: inherit; color: inherit; }
+main { max-width: 1320px; margin: 0 auto; padding: 14px 28px 24px; display: grid; gap: 18px; }
+
+/* ---- on the desk, above the keyboard ---- */
+header { display: flex; align-items: center; gap: 14px; color: var(--on-desk); }
+#device { font-size: 15px; font-weight: 600; }
+#status { color: var(--on-desk-dim); }
+#status.bad { color: #FF8A6E; }
+header .grow { flex: 1; }
+header :focus-visible { outline-color: var(--on-desk); }
+
+/* ---- keyboard: the case image stretches to fit the connected keyboard's layout ---- */
+#board { position: relative; width: 100%; --u: 40px; }
+#case { position: absolute; left: 0; top: 0; border-style: solid; border-image-repeat: stretch; }
+#badge { position: absolute; }
+#lamps { position: absolute; display: flex; gap: calc(var(--u) * .75); }
+.lampbox { position: relative; display: grid; justify-items: center; gap: calc(var(--u) * .06); }
+.lampbox img { width: calc(var(--u) * .34); }
+.lampbox span { font: calc(var(--u) * .14) "Plex", sans-serif; font-weight: 500; color: var(--print); }
+.lampbox .lamp { position: absolute; top: 0; pointer-events: none; opacity: 0; transition: opacity .08s; }
+.lamp.on { opacity: 1; filter: drop-shadow(0 0 5px var(--glow)); }
+#keys { position: absolute; inset: 0; }
+#noDevice { position: absolute; left: 0; right: 0; text-align: center; color: var(--on-desk); }
+#noDevice b { display: block; font-size: 16px; }
+.key { position: absolute; padding: 0; border: 0; background-color: transparent; background-repeat: no-repeat; cursor: pointer; }
+.key:focus-visible { outline: none; }
+.key .lg, .key .val { position: absolute; white-space: nowrap; pointer-events: none; font-family: "Plex", sans-serif; }
+.key .lg { font-weight: 500; color: #2B2925; }
+.key .val { font-weight: 700; color: var(--red); }
+.key.slate .lg { color: #ECE6D6; }
+.key.slate .val { color: #FF8A6E; }
+.key.hit .lg { color: var(--green); }
+.key.slate.hit .lg { color: #7BE08C; }
+/* selected: a red outline drawn exactly over the keycap's own ink outline. The outlines live on
+   their own layer above the keys, so the keys keep the render's stacking (each row hides the
+   lower part of the row behind it) and no outline is covered by a neighbour. */
+#rings { position: absolute; inset: 0; pointer-events: none; }
+/* Key images are larger than their caps and overlap the row behind, so they don't take clicks.
+   Each key has a click area covering just the part of its cap that can be seen. */
+.key { pointer-events: none; }
+#hits { position: absolute; inset: 0; }
+.hit { position: absolute; cursor: pointer; }
+.ring { display: none; position: absolute; border: 3px solid var(--red); }
+.ring.on { display: block; }
+.ring.focus { display: block; border-style: dashed; }
+
+/* ---- panels ---- */
+.row { display: grid; grid-template-columns: 430px 1fr; gap: 22px; align-items: start; }
+@media (max-width: 960px) { .row { grid-template-columns: 1fr; } }
+/* Panels, number fields and buttons are rendered images stretched as 9-slices, shown at half
+   their rendered size. Where each may be stretched (--*-slice, in image pixels) comes from
+   art.json at load (see useSlices); the values here are fallbacks for the moment before. */
+/* the putty panel, its edge and inner line painted by hand, ink spattered in two corners */
+.panel {
+  --slice: var(--panel-slice, 53 53 53 48); --edge: var(--panel-edge, 26.5px 26.5px 26.5px 24px);
+  border-style: solid; border-width: var(--edge);
+  border-image: url("assets/panel.webp") var(--slice) fill / var(--edge) stretch;
+  padding: 6px 10px 10px;
+}
+h2 { font-size: 15px; line-height: 20px; font-weight: 600; margin: 0 0 10px; }
+.hint { color: var(--print); font-size: 13px; line-height: 18px; }
+
+/* depth tube, drawn in the same cartoon style as the renders */
+#diagram { display: grid; grid-template-columns: 34px 82px 1fr; gap: 14px; }
+#scale { position: relative; height: 340px; }
+#scale span { position: absolute; right: 0; transform: translateY(-50%); font-size: 12px; color: var(--print); }
+#tube {
+  position: relative; height: 340px; background: var(--paper); border: 3.5px solid var(--ink); border-radius: 41px;
+  overflow: hidden; box-shadow: inset -10px 0 0 var(--paper-dark), 4px 5px 0 rgba(0, 0, 0, .28);
+  cursor: ns-resize; touch-action: none; filter: url(#rough-soft);
+}
+#tube .fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: var(--amber); border-bottom: 3.5px solid var(--ink); }
+#tube.hit .fill { background: var(--green); }
+#tube .ln { position: absolute; left: -3px; right: -3px; transform: translateY(-50%); pointer-events: none; }
+#lnAct { height: 8px; background: var(--red); border-top: 2.5px solid var(--ink); border-bottom: 2.5px solid var(--ink); }
+#lnRel { height: 3px; background: repeating-linear-gradient(90deg, var(--ink) 0 7px, transparent 7px 12px); }
+#lnPk { height: 4px; background: var(--ink); }
+#lnOther { height: 4px; background: repeating-linear-gradient(90deg, var(--red) 0 5px, transparent 5px 9px); }
+#limit {
+  position: absolute; left: 0; right: 0; bottom: 0; border-top: 3.5px solid var(--ink);
+  background: repeating-linear-gradient(135deg, var(--paper) 0 7px, var(--hatch) 7px 13px);
+}
+/* labels sit beside the tube at the height of what they name */
+#tags { position: relative; height: 340px; }
+.tag { position: absolute; left: 0; transform: translateY(-50%); white-space: nowrap; font-size: 13px; line-height: 16px; color: var(--print); }
+.tag b { font-weight: 600; }
+#tAct { color: var(--red); }
+#readout { position: relative; margin-top: 12px; padding-top: 16px; display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; }
+#readout .key-name { grid-column: 1 / -1; font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+#readout dt { color: var(--print); }
+#readout dd { margin: 0; }
+
+/* settings */
+/* dividers are brush strokes (rendered: divider.webp, and divider-light.webp between rows) */
+.group + .group { position: relative; margin-top: 16px; padding-top: 22px; }
+/* each image is the stroke with its spatter around it; centred on the top edge */
+.group + .group::before, #readout::before, .setting + .setting::before {
+  content: ""; position: absolute; left: -8px; right: -8px; top: -14px; height: 28px; pointer-events: none;
+  border-style: solid; border-width: 0 30px; border-image: url("assets/divider-1.webp") 0 60 fill / 0 30px stretch;
+}
+/* a different stroke for each divider, so no two carry the same splashes */
+.group:nth-of-type(3)::before { border-image-source: url("assets/divider-2.webp"); }
+#readout::before { border-image-source: url("assets/divider-3.webp"); }
+#readout { padding-top: 20px; }
+.setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px; padding: 10px 0 8px; }
+.setting + .setting { position: relative; }
+.setting + .setting::before {
+  left: 0; right: 0; top: -11px; height: 22px;
+  border-image-source: url("assets/divider-light-1.webp");
+}
+.group:nth-of-type(3) .setting + .setting::before { border-image-source: url("assets/divider-light-2.webp"); }
+.group:nth-of-type(3) .setting + .setting + .setting::before { border-image-source: url("assets/divider-light-3.webp"); }
+.setting .name { font-weight: 500; }
+#target { font-size: 17px; line-height: 24px; font-weight: 600; }
+.field { display: flex; align-items: center; gap: 6px; }
+/* number fields are a paper window sunk into the putty, its rim brushed in ink */
+.box {
+  --slice: var(--field-slice, 32 25 21 24); --edge: var(--field-edge, 16px 12.5px 10.5px 12px);
+  display: block; border-style: solid; border-width: var(--edge); margin: -4px -5px -3px -2px;
+  border-image: url("assets/field.webp") var(--slice) fill / var(--edge) stretch;
+}
+.box:focus-within { filter: drop-shadow(0 0 0 var(--red)) drop-shadow(0 0 2px var(--red)); }
+.field input {
+  display: block; width: 76px; text-align: right; font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink);
+  background: none; border: 0; padding: 0 4px; line-height: 22px;
+}
+.field input:focus { outline: none; }
+.field input { -moz-appearance: textfield; }
+.field input::-webkit-inner-spin-button, .field input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.field.big input { font-size: 18px; line-height: 26px; font-weight: 600; width: 88px; }
+.unit { color: var(--print); }
+.actions { display: flex; gap: 10px; margin-top: 6px; }
+/* buttons are ivory slabs with keycap edges, raised and pressed */
+.btn {
+  --slice: var(--btn-up-slice, 12 19 31 12); --edge: var(--btn-up-edge, 6px 9.5px 15.5px 6px);
+  background: none; padding: 0 6px; font-weight: 500; cursor: pointer; white-space: nowrap; line-height: 22px;
+  border-style: solid; border-width: var(--edge);
+  border-image: url("assets/btn-up.webp") var(--slice) fill / var(--edge) stretch;
+}
+.btn:active {
+  --slice: var(--btn-down-slice, 12 17 25 12); --edge: var(--btn-down-edge, 6px 8.5px 12.5px 6px);
+  border-image-source: url("assets/btn-down.webp");
+  padding-top: 3px; line-height: 19px;   /* the label sinks with the slab */
+}
+/* rendered slide switch */
+.switch {
+  width: 64px; height: 35px; flex: none; padding: 0; border: 0; cursor: pointer;
+  background: url("assets/switch-off.webp") center / contain no-repeat;
+}
+.switch[aria-checked="true"] { background-image: url("assets/switch-on.webp"); }
+.switch:disabled { cursor: wait; opacity: .6; }
+footer { color: var(--on-desk-dim); font-size: 12px; }
+
+/* formerly inline styles: the page's CSP allows none */
+.defs { position: absolute; }
+#lamp-active { --glow: #3CFF6B; }
+#lamp-paused { --glow: #FF8A00; }
+#lamp-limit { --glow: #FF3B1F; }

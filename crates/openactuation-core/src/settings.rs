@@ -200,7 +200,8 @@ impl Settings {
     }
 
     /// Falls back to the defaults if the file is missing or invalid, and writes converted
-    /// files back in the current format.
+    /// files back in the current format. An invalid file is kept beside it as
+    /// `settings.json.invalid` (see `backup_path`), so the next save doesn't lose it.
     pub fn load(path: &Path, legacy: &Legacy) -> Self {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
@@ -229,10 +230,28 @@ impl Settings {
                 settings
             }
             Err(e) => {
-                log::warn!("{}: {e}; using default settings", path.display());
+                let backup = Self::backup_path(path);
+                match std::fs::rename(path, &backup) {
+                    Ok(()) => log::warn!(
+                        "{}: {e}; using default settings (the file was moved to {})",
+                        path.display(),
+                        backup.display()
+                    ),
+                    Err(re) => log::warn!(
+                        "{}: {e}; using default settings (cannot keep a copy: {re})",
+                        path.display()
+                    ),
+                }
                 Self::default()
             }
         }
+    }
+
+    /// Where `load` moves a settings file it can't use.
+    pub fn backup_path(path: &Path) -> std::path::PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".invalid");
+        name.into()
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -350,6 +369,52 @@ mod tests {
         s.set_device("kb", d);
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(Settings::parse(&text, &no_legacy()).unwrap(), (s, false));
+    }
+
+    fn temp_file(test: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("oa-settings-{test}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("settings.json")
+    }
+
+    #[test]
+    fn an_invalid_file_is_kept_not_overwritten() {
+        let path = temp_file("invalid");
+        let text = r#"{"version": 3, "devices": {"kb": {"actuation_mm": 99}}}"#;
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(Settings::load(&path, &no_legacy()), Settings::default());
+        assert!(!path.exists());
+        let backup = Settings::backup_path(&path);
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), text);
+        // the next save writes a fresh file and leaves the backup alone
+        Settings::default().save(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), text);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_missing_file_means_defaults_and_no_backup() {
+        let path = temp_file("missing");
+        assert_eq!(Settings::load(&path, &no_legacy()), Settings::default());
+        assert!(!Settings::backup_path(&path).exists());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_valid_file_loads_and_stays() {
+        let path = temp_file("valid");
+        let mut s = Settings::default();
+        s.set_device(
+            "kb",
+            DeviceSettings {
+                actuation_mm: 1.2,
+                ..Default::default()
+            },
+        );
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path, &no_legacy()), s);
+        assert!(path.exists() && !Settings::backup_path(&path).exists());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

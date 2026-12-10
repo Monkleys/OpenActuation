@@ -352,7 +352,7 @@ fn input_ready() -> Result<(), String> {
 }
 
 fn global_default(key: &str, fallback: u64) -> u64 {
-    Command::new("defaults")
+    Command::new("/usr/bin/defaults")
         .args(["read", "-g", key])
         .output()
         .ok()
@@ -385,16 +385,50 @@ impl Platform for MacOs {
         true
     }
 
+    /// Executable paths, from libproc: this runs every second, and starting `ps` each time
+    /// would cost far more.
     fn processes(&self) -> Vec<String> {
-        Command::new("ps")
-            .args(["-axo", "comm="])
-            .output()
-            .map(|o| {
-                String::from_utf8_lossy(&o.stdout)
-                    .lines()
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
+        // SAFETY: the buffers are sized as passed; the counts the calls return are checked.
+        unsafe {
+            let n = libc::proc_listallpids(std::ptr::null_mut(), 0);
+            if n <= 0 {
+                return Vec::new();
+            }
+            // room for processes started between the two calls
+            let mut pids: Vec<libc::pid_t> = vec![0; n as usize + 64];
+            let n = libc::proc_listallpids(
+                pids.as_mut_ptr().cast(),
+                (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int,
+            );
+            if n <= 0 {
+                return Vec::new();
+            }
+            pids.truncate(n as usize);
+            let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+            pids.into_iter()
+                .filter_map(|pid| {
+                    let len = libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32);
+                    (len > 0).then(|| String::from_utf8_lossy(&path[..len as usize]).into_owned())
+                })
+                .collect()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_running_programs_by_path() {
+        let me = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let processes = MacOs::default().processes();
+        assert!(processes.len() > 1);
+        assert!(
+            processes
+                .iter()
+                .any(|p| std::path::Path::new(p).canonicalize().ok().as_ref() == Some(&me)),
+            "{me:?} not in {processes:?}"
+        );
     }
 }
