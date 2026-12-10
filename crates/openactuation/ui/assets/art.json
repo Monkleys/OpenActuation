@@ -166,15 +166,125 @@
   "origin": [
    11.52,
    33.49
+  ],
+  "topFace": [
+   52,
+   160
   ]
  },
  "parts": {
-  "panelSlice": 40,
-  "displaySlice": 34
+  "panelSlice": [
+   53,
+   53,
+   53,
+   48
+  ],
+  "fieldSlice": [
+   32,
+   25,
+   21,
+   24
+  ],
+  "fieldSize": [
+   256,
+   88
+  ],
+  "btn-upSlice": [
+   12,
+   19,
+   31,
+   12
+  ],
+  "btn-upSize": [
+   295,
+   82
+  ],
+  "btn-downSlice": [
+   12,
+   17,
+   25,
+   12
+  ],
+  "btn-downSize": [
+   293,
+   76
+  ],
+  "panelSize": [
+   655,
+   660
+  ],
+  "panelInnerPx": 45,
+  "divider-1Slice": [
+   0,
+   60,
+   0,
+   60
+  ],
+  "divider-1Size": [
+   1119,
+   59
+  ],
+  "divider-2Slice": [
+   0,
+   60,
+   0,
+   60
+  ],
+  "divider-2Size": [
+   1117,
+   51
+  ],
+  "divider-3Slice": [
+   0,
+   60,
+   0,
+   60
+  ],
+  "divider-3Size": [
+   1120,
+   57
+  ],
+  "divider-light-1Slice": [
+   0,
+   60,
+   0,
+   60
+  ],
+  "divider-light-1Size": [
+   1110,
+   49
+  ],
+  "divider-light-2Slice": [
+   0,
+   60,
+   0,
+   60
+  ],
+  "divider-light-2Size": [
+   1109,
+   44
+  ],
+  "divider-light-3Slice": [
+   0,
+   60,
+   0,
+   60
+  ],
+  "divider-light-3Size": [
+   1113,
+   36
+  ]
  },
  "badge": {
   "file": "badge.webp",
   "w": 461,
   "h": 91
+ },
+ "capOutline": {
+  "left": 29,
+  "right": 29,
+  "top": 55,
+  "bottom": 62,
+  "radius": 14
  }
 }

@@ -111,7 +111,7 @@ jobs:
           target: ${{ matrix.target }}
           archive: $bin-$tag-$target
           locked: true
-          include: README.md,LICENSE,crates/openactuation/ui/assets/fonts/Michroma-OFL.txt,crates/openactuation/ui/assets/fonts/IBMPlexSans-OFL.txt,crates/openactuation/ui/assets/fonts/DSEG-OFL.txt
+          include: README.md,LICENSE,crates/openactuation/ui/assets/fonts/IBMPlexSans-OFL.txt
           checksum: sha256
           token: ${{ secrets.GITHUB_TOKEN }}
       - if: runner.os == 'Linux'

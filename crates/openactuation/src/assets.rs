@@ -45,6 +45,27 @@ mod tests {
         }
     }
 
+    /// The page names its images and fonts in CSS and HTML; a renamed or deleted file would only
+    /// show up as a missing picture in the running app.
+    #[test]
+    fn every_asset_the_page_uses_is_built_in() {
+        let page = std::str::from_utf8(get("/").unwrap().0).unwrap();
+        let mut seen = 0;
+        for (i, _) in page.match_indices("assets/") {
+            let path: String = page[i..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || "/._-".contains(*c))
+                .collect();
+            // a path built in script, such as `assets/${size}`
+            if path.ends_with('/') || !path.contains('.') {
+                continue;
+            }
+            assert!(get(&path).is_some(), "{path} is not built in");
+            seen += 1;
+        }
+        assert!(seen > 10, "found only {seen} asset paths in the page");
+    }
+
     #[test]
     fn icons_have_the_right_size() {
         assert_eq!(ICON_ACTIVE_32.len(), 32 * 32 * 4);

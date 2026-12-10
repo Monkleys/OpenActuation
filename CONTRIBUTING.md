@@ -55,9 +55,12 @@ Messages are lowercase and say what happened, including the error.
 
 ## Art
 
-The interface images in `crates/openactuation/ui/assets` were rendered in Blender. `art.json` in the same
-folder describes their layout (frame sizes, label positions, the edges of the key area). The icon drawing
-is `assets/icon-line.png`. If a keyboard needs a keycap size that isn't there, open an issue.
+The interface images in `crates/openactuation/ui/assets` were rendered in Blender: the keyboard, keycaps,
+lamps and switches with cel shading and ink outlines, and the panels, number fields, buttons and dividers
+with hand-painted brush strokes and ink spatter. The page doesn't draw its own boxes or lines; it stretches
+these images. `art.json` in the same folder describes their layout (frame sizes, label positions, the edges
+of the key area, where each image may be stretched). The icon drawing is `assets/icon-line.png`. If a
+keyboard needs a keycap size that isn't there, open an issue.
 
 **Commits and pull requests.** PRs are squash-merged, so the PR title becomes the commit on `main` and
 must follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, for
