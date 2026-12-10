@@ -72,7 +72,9 @@ pub fn remove_installed_copy() {
 }
 
 #[cfg(windows)]
-pub use self::windows::{elevated_helper, installed_path, set, start_installed, status};
+pub use self::windows::{
+    admin_path, elevated_helper, installed_path, secure_login_task, set, start_installed, status,
+};
 
 #[cfg(target_os = "macos")]
 pub use self::macos::{installed_path, set, start_installed, status};
@@ -89,8 +91,15 @@ fn home() -> PathBuf {
 
 #[cfg(windows)]
 mod windows {
+    //! Without admin rights: a per-user Run entry starting a copy in the user's own folder.
+    //! With admin rights: a Task Scheduler task starting a copy in Program Files. That task
+    //! runs elevated at every login without asking, so what it starts must be out of reach of
+    //! programs running as the user; Program Files is writable only by administrators.
+
     use super::*;
+    use crate::win::{UserSid, program_files, system32, wide};
     use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS};
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
     use windows_sys::Win32::System::Registry::{
         HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
     };
@@ -104,18 +113,30 @@ mod windows {
     const TASK_NAME: &str = "openactuation";
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const RUN_VALUE: &str = "openactuation";
+    const EXE: &str = "openactuation.exe";
 
+    /// The copy the Run entry starts.
     pub fn installed_path() -> PathBuf {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
-        base.join("Programs")
-            .join("openactuation")
-            .join("openactuation.exe")
+        base.join("Programs").join("openactuation").join(EXE)
     }
 
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(Some(0)).collect()
+    fn admin_dir() -> Result<PathBuf> {
+        program_files()
+            .map(|p| p.join("openactuation"))
+            .ok_or_else(|| "cannot find the Program Files folder".into())
+    }
+
+    /// The copy the login task starts.
+    pub fn admin_path() -> Result<PathBuf> {
+        admin_dir().map(|d| d.join(EXE))
+    }
+
+    /// By full path: a `schtasks.exe` next to this executable would otherwise run first.
+    fn schtasks() -> Command {
+        Command::new(system32().join("schtasks.exe"))
     }
 
     fn launch_command() -> String {
@@ -139,7 +160,7 @@ mod windows {
     }
 
     fn set_run_entry() -> Result<()> {
-        let (key, value, data) = (wide(RUN_KEY), wide(RUN_VALUE), wide(&launch_command()));
+        let (key, value, data) = (wide(RUN_KEY), wide(RUN_VALUE), wide(launch_command()));
         // SAFETY: data is a NUL-terminated UTF-16 string; its size is passed in bytes.
         let rc = unsafe {
             RegSetKeyValueW(
@@ -165,7 +186,7 @@ mod windows {
     }
 
     fn task_exists() -> bool {
-        run(Command::new("schtasks").args(["/Query", "/TN", TASK_NAME])).is_ok()
+        run(schtasks().args(["/Query", "/TN", TASK_NAME])).is_ok()
     }
 
     fn xml_escape(s: &str) -> String {
@@ -173,19 +194,16 @@ mod windows {
             .replace('<', "&lt;")
             .replace('>', "&gt;")
             .replace('"', "&quot;")
+            .replace('\'', "&apos;")
     }
 
-    fn task_xml() -> String {
-        let user = format!(
-            "{}\\{}",
-            std::env::var("USERDOMAIN").unwrap_or_default(),
-            std::env::var("USERNAME").unwrap_or_default()
-        );
+    /// `user` is a SID string; `exe` the program to start.
+    pub(super) fn task_xml(user: &str, exe: &Path) -> String {
         format!(
             r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>openactuation: adjustable actuation for the Razer Huntsman V2 Analog</Description>
+    <Description>openactuation: adjustable actuation for analog keyboards</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -225,20 +243,26 @@ mod windows {
   </Actions>
 </Task>
 "#,
-            user = xml_escape(&user),
-            exe = xml_escape(&installed_path().to_string_lossy()),
+            user = xml_escape(user),
+            exe = xml_escape(&exe.to_string_lossy()),
         )
     }
 
-    fn register_task() -> Result<()> {
+    /// Needs admin rights. The XML file goes in the admin-only folder, not the user's temp
+    /// folder, where a program running as the user could swap it before it is read.
+    fn register_task(exe: &Path) -> Result<()> {
+        let user = UserSid::current()
+            .and_then(|s| s.string())
+            .ok_or("cannot read this process's user")?;
         // schtasks expects the XML file as UTF-16 with a byte order mark.
-        let path = std::env::temp_dir().join("openactuation-task.xml");
+        let path = admin_dir()?.join("task.xml");
         let mut bytes = vec![0xFF, 0xFE];
-        for unit in task_xml().encode_utf16() {
+        for unit in task_xml(&user, exe).encode_utf16() {
             bytes.extend_from_slice(&unit.to_le_bytes());
         }
-        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        let result = run(Command::new("schtasks")
+        std::fs::write(&path, bytes)
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        let result = run(schtasks()
             .args(["/Create", "/TN", TASK_NAME, "/F", "/XML"])
             .arg(&path));
         let _ = std::fs::remove_file(&path);
@@ -246,7 +270,49 @@ mod windows {
     }
 
     fn delete_task() -> Result<()> {
-        run(Command::new("schtasks").args(["/Delete", "/TN", TASK_NAME, "/F"])).map(|_| ())
+        run(schtasks().args(["/Delete", "/TN", TASK_NAME, "/F"])).map(|_| ())
+    }
+
+    /// The program the task starts, as registered.
+    fn task_command() -> Option<String> {
+        parse_task_command(&run(schtasks().args(["/Query", "/TN", TASK_NAME, "/XML"])).ok()?)
+    }
+
+    pub(super) fn parse_task_command(xml: &str) -> Option<String> {
+        let start = xml.find("<Command>")? + "<Command>".len();
+        let end = start + xml[start..].find("</Command>")?;
+        let text = xml[start..end]
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&");
+        Some(text.trim().trim_matches('"').to_string())
+    }
+
+    /// Needs admin rights. A running copy can't be deleted, so it goes at the next restart.
+    fn remove_admin_copy() {
+        let Ok(dir) = admin_dir() else { return };
+        let exe = dir.join(EXE);
+        if exe.exists() && std::fs::remove_file(&exe).is_err() {
+            // SAFETY: NUL-terminated paths; a null target means delete. The file is queued
+            // before its folder, so the folder is empty by the time it goes.
+            unsafe {
+                MoveFileExW(
+                    wide(&exe).as_ptr(),
+                    std::ptr::null(),
+                    MOVEFILE_DELAY_UNTIL_REBOOT,
+                );
+                MoveFileExW(
+                    wide(&dir).as_ptr(),
+                    std::ptr::null(),
+                    MOVEFILE_DELAY_UNTIL_REBOOT,
+                );
+            }
+            log::info!("{} is in use; it goes at the next restart", exe.display());
+            return;
+        }
+        let _ = std::fs::remove_dir(&dir);
     }
 
     fn is_admin() -> bool {
@@ -257,7 +323,7 @@ mod windows {
     /// Runs this binary again with admin rights (UAC prompt) and returns its exit code.
     fn run_elevated(args: &str) -> Result<u32> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let (verb, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(args));
+        let (verb, file, params) = (wide("runas"), wide(&exe), wide(args));
         // SAFETY: the strings outlive the call; the process handle is waited on and closed.
         unsafe {
             let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
@@ -292,13 +358,11 @@ mod windows {
         }
     }
 
-    /// Asks for admin rights only when the Task Scheduler task changes.
+    /// Asks for admin rights only when the task or the Program Files copy changes.
     pub fn set(enabled: bool, admin: bool) -> Result<()> {
-        if enabled {
-            copy_self_to(&installed_path())?;
-        }
         let has_task = task_exists();
-        let needs_admin = (enabled && admin) || has_task;
+        let has_admin_copy = admin_path().is_ok_and(|p| p.exists());
+        let needs_admin = (enabled && admin) || has_task || has_admin_copy;
         if needs_admin && !is_admin() {
             let args = format!(
                 "startup {}{}",
@@ -318,20 +382,25 @@ mod windows {
     fn apply(enabled: bool, admin: bool, has_task: bool) -> Result<()> {
         match (enabled, admin) {
             (true, true) => {
-                register_task()?;
+                let exe = admin_path()?;
+                copy_self_to(&exe)?;
+                register_task(&exe)?;
                 remove_run_entry();
             }
             (true, false) => {
+                copy_self_to(&installed_path())?;
                 set_run_entry()?;
                 if has_task {
                     delete_task()?;
                 }
+                remove_admin_copy();
             }
             (false, _) => {
                 remove_run_entry();
                 if has_task {
                     delete_task()?;
                 }
+                remove_admin_copy();
             }
         }
         log::info!(
@@ -346,15 +415,86 @@ mod windows {
         apply(enabled, admin, task_exists())
     }
 
+    /// Version 0.1.0 pointed the login task at the copy in the user's folder, where any program
+    /// running as the user could replace it and be started elevated at the next login. A copy
+    /// started by that task runs elevated, so it moves the task to Program Files without asking.
+    pub fn secure_login_task() {
+        if !is_admin() {
+            return;
+        }
+        let Some(command) = task_command() else {
+            return;
+        };
+        let Ok(safe) = admin_path() else { return };
+        if Path::new(&command) == safe {
+            return;
+        }
+        log::info!(
+            "moving the login task's program from {command} to {}",
+            safe.display()
+        );
+        if let Err(e) = apply(true, true, true) {
+            log::warn!("cannot move the login task to Program Files: {e}");
+        }
+    }
+
     pub fn start_installed() -> Result<()> {
         if task_exists() {
-            run(Command::new("schtasks").args(["/Run", "/TN", TASK_NAME])).map(|_| ())
+            run(schtasks().args(["/Run", "/TN", TASK_NAME])).map(|_| ())
         } else {
             Command::new(installed_path())
                 .args(["run", "--background"])
                 .spawn()
                 .map(|_| ())
                 .map_err(|e| format!("cannot start {}: {e}", installed_path().display()))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_task_starts_the_program_files_copy_as_this_user() {
+            let user = UserSid::current().unwrap().string().unwrap();
+            let exe = admin_path().unwrap();
+            let xml = task_xml(&user, &exe);
+            assert!(xml.contains(&format!("<UserId>{user}</UserId>")));
+            assert!(xml.contains(&format!("<Command>\"{}\"</Command>", exe.display())));
+            assert!(exe.starts_with(program_files().unwrap()));
+        }
+
+        #[test]
+        fn task_xml_escapes_its_values() {
+            let xml = task_xml("a<b>&\"'", Path::new(r"C:\x&y\<z>.exe"));
+            assert!(xml.contains("<UserId>a&lt;b&gt;&amp;&quot;&apos;</UserId>"));
+            assert!(
+                xml.contains(r#"<Command>"C:\x&amp;y\&lt;z&gt;.exe"</Command>"#),
+                "{xml}"
+            );
+        }
+
+        #[test]
+        fn reads_the_registered_command() {
+            let exe = Path::new(r"C:\Program Files\open & actuation\openactuation.exe");
+            let xml = task_xml("S-1-5-21-1", exe);
+            assert_eq!(parse_task_command(&xml).as_deref(), exe.to_str());
+            assert_eq!(parse_task_command("<Task></Task>"), None);
+        }
+
+        #[test]
+        fn schtasks_is_run_from_system32() {
+            let cmd = schtasks();
+            let program = Path::new(cmd.get_program());
+            assert!(program.is_absolute());
+            assert!(program.starts_with(system32()));
+            assert!(program.exists());
+        }
+
+        #[test]
+        fn the_user_copy_is_in_the_users_folder() {
+            let p = installed_path();
+            assert!(p.starts_with(std::env::var_os("LOCALAPPDATA").unwrap()));
         }
     }
 }
@@ -375,8 +515,11 @@ mod macos {
             .join(format!("{LABEL}.plist"))
     }
 
-    fn domain() -> Result<String> {
-        Ok(format!("gui/{}", run(Command::new("id").arg("-u"))?.trim()))
+    const LAUNCHCTL: &str = "/bin/launchctl";
+
+    fn domain() -> String {
+        // SAFETY: no arguments; cannot fail.
+        format!("gui/{}", unsafe { libc::getuid() })
     }
 
     fn plist() -> String {
@@ -433,10 +576,7 @@ mod macos {
             let _ = std::fs::create_dir_all(crate::paths::data_dir());
             std::fs::write(&file, plist()).map_err(|e| e.to_string())?;
             // clears a "disabled" override left by `launchctl disable`
-            if let Ok(domain) = domain() {
-                let _ =
-                    run(Command::new("launchctl").args(["enable", &format!("{domain}/{LABEL}")]));
-            }
+            let _ = run(Command::new(LAUNCHCTL).args(["enable", &format!("{}/{LABEL}", domain())]));
         } else {
             // launchd doesn't restart a clean exit, so removing the file is enough
             let _ = std::fs::remove_file(plist_path());
@@ -446,9 +586,9 @@ mod macos {
     }
 
     pub fn start_installed() -> Result<()> {
-        let domain = domain()?;
-        let _ = run(Command::new("launchctl").args(["bootout", &format!("{domain}/{LABEL}")]));
-        run(Command::new("launchctl")
+        let domain = domain();
+        let _ = run(Command::new(LAUNCHCTL).args(["bootout", &format!("{domain}/{LABEL}")]));
+        run(Command::new(LAUNCHCTL)
             .args(["bootstrap", &domain])
             .arg(plist_path()))
         .map(|_| ())

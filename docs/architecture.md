@@ -30,7 +30,14 @@ A system web view (WebView2, WebKit, WebKitGTK) showing `ui/index.html`, served 
 runs on its own thread and shares status, live key depths, the device and the settings with the window
 through `app::Shared`. The keyboard drawing comes from the device's layout.
 
+The page (`ui/index.html`, `app.js`, `app.css`) runs under a Content Security Policy without
+`unsafe-inline`, so it has no inline scripts, styles or event handlers. The web view may only show
+the built-in pages.
+
 ## Single instance
 
 A named pipe (Windows) or Unix socket (macOS, Linux), restricted to the current user, keeps a second copy from
-starting and carries two commands: `show` and `quit`.
+starting and carries two commands: `show` and `quit`. On Windows the pipe is owned by the user and clients
+check that owner, since pipe names are shared by all users. On macOS and Linux an `flock` on a lock file
+decides which copy runs, so two copies starting at once can't both take the socket. If the channel can't
+be set up, the app runs without it.

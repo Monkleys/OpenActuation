@@ -123,7 +123,8 @@ While openactuation runs, it does the typing: the keyboard is switched to a mode
 depth. If typing ever stops, unplug and replug the keyboard, or run `openactuation stop`.
 
 It pauses while Razer Synapse is running. On Windows, *Type into admin windows* starts it with admin
-rights so keys also reach programs running as administrator.
+rights so keys also reach programs running as administrator; it then runs from a copy in Program
+Files (see [SECURITY.md](SECURITY.md)).
 
 Virtual machine consoles (VMware, VirtualBox) read the keyboard hardware directly and don't see keys typed
 by openactuation. Pause it from the tray while typing into a VM, or pass the keyboard through to the VM

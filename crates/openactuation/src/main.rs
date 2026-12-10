@@ -5,13 +5,14 @@
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use openactuation::app::{self, Shared, Timing};
-use openactuation::control::{self, Command, Endpoint};
+use openactuation::control::{self, Bind, Command, Endpoint};
 use openactuation::{autostart, gui, logger, paths, platform};
-use openactuation_core::device::{Depths, DeviceSource};
+use openactuation_core::device::DeviceSource;
 use openactuation_core::settings::Settings;
 use openactuation_devices::Registry;
 use std::process::ExitCode;
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Adjustable actuation for analog keyboards. Run without a command to open the settings window.
@@ -106,13 +107,25 @@ fn main() -> ExitCode {
 
 fn run(open_window: bool, headless: bool) -> Result<()> {
     let endpoint = Endpoint::default();
-    let Some(listener) = endpoint.bind() else {
-        if open_window {
-            endpoint.send(Command::Show);
+    let listener = match endpoint.bind() {
+        Bind::Listening(listener) => Some(listener),
+        Bind::Running => {
+            if open_window {
+                endpoint.send(Command::Show);
+            }
+            log::info!("already running");
+            return Ok(());
         }
-        log::info!("already running");
-        return Ok(());
+        Bind::Unavailable(why) => {
+            log::warn!(
+                "running without the control channel ({why}): `openactuation stop` and opening \
+                 the window from a second start won't reach this copy"
+            );
+            None
+        }
     };
+    #[cfg(windows)]
+    autostart::secure_login_task();
     #[cfg(target_os = "linux")]
     if open_window
         && openactuation::setup::needs_rules()
@@ -140,11 +153,13 @@ fn run(open_window: bool, headless: bool) -> Result<()> {
     .context("cannot start the engine thread")?;
     if headless {
         let s = shared.clone();
-        control::serve(listener, move |cmd| {
-            if cmd == Command::Quit {
-                s.quit.store(true, Ordering::SeqCst);
-            }
-        });
+        if let Some(listener) = listener {
+            control::serve(listener, move |cmd| {
+                if cmd == Command::Quit {
+                    s.quit.store(true, Ordering::SeqCst);
+                }
+            });
+        }
         engine
             .join()
             .map_err(|_| anyhow!("the engine thread panicked"))?;
@@ -190,6 +205,11 @@ fn uninstall() -> Result<()> {
         .map_err(|e| anyhow!(e))
         .context("cannot turn off start at login")?;
     autostart::remove_installed_copy();
+    #[cfg(target_os = "linux")]
+    if openactuation::setup::rules_installed_by_app() {
+        println!("Removing the keyboard permissions. Asking for your password once.");
+        openactuation::setup::remove_rules()?;
+    }
     println!(
         "Uninstalled. Settings are kept in {}",
         paths::config_dir().display()
@@ -222,48 +242,23 @@ fn monitor(seconds: u64) -> Result<()> {
     if Endpoint::default().is_running() {
         bail!("openactuation is running; stop it first with `openactuation stop`");
     }
-    let mut device = Registry::new()?
+    let device = Registry::new()?
         .detect()
         .context("cannot open the keyboard")?;
-    let travel = device.info().full_travel_mm;
-    device.take_over()?;
-    println!(
-        "{}: the keyboard won't type for {seconds} s. Press the keys you want to check.",
-        device.info().name
-    );
-    println!("{:<14} {:>8} {:>6}", "key", "peak", "of 255");
-    let mut peaks = Depths::new();
-    let until = Instant::now() + Duration::from_secs(seconds);
-    let result = (|| -> Result<()> {
-        while Instant::now() < until {
-            let mut next = device.read(2)?;
-            while let Some(depths) = next {
-                for (&key, &depth) in &depths {
-                    let p = peaks.entry(key).or_insert(0);
-                    *p = (*p).max(depth);
-                }
-                let released: Vec<_> = peaks
-                    .keys()
-                    .copied()
-                    .filter(|k| !depths.contains_key(k))
-                    .collect();
-                for key in released {
-                    let peak = peaks.remove(&key).unwrap_or(0);
-                    let note = if peak == 255 { "  (sensor limit)" } else { "" };
-                    println!(
-                        "{:<14} {:>6.2}mm {peak:>6}{note}",
-                        key.name(),
-                        f64::from(peak) / 255.0 * travel
-                    );
-                }
-                next = device.read(0)?;
-            }
-        }
-        Ok(())
-    })();
-    device.hand_back()?;
-    println!("Done; the keyboard types normally again.");
-    result
+    // the keyboard doesn't type meanwhile, so Ctrl+C may come from elsewhere, or the terminal
+    // may be closed: either way, end cleanly so it types again
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let stop = stop.clone();
+        ctrlc::set_handler(move || stop.store(true, Ordering::SeqCst))
+            .context("cannot handle Ctrl+C")?;
+    }
+    openactuation::monitor::run(
+        device,
+        Duration::from_secs(seconds),
+        &stop,
+        &mut std::io::stdout().lock(),
+    )
 }
 
 fn probe(id: &str, seconds: u64) -> Result<()> {

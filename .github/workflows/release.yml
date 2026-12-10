@@ -3,7 +3,7 @@ name: Release
 # Push a tag like v0.1.0 to release. The tag must match the version in Cargo.toml and
 # CHANGELOG.md must have a section for it; see docs/releasing.md.
 #
-# verify + full CI  ->  draft release  ->  build and upload binaries  ->  publish
+# verify + full CI  ->  draft release  ->  build (read-only)  ->  upload and attest  ->  publish
 # Nothing becomes public until every binary is built and uploaded.
 
 on:
@@ -73,6 +73,8 @@ jobs:
           draft: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
+  # Builds run third-party build scripts, so they get no write access: they can't touch the
+  # release, and no token is in their environment. Uploading happens in a separate job.
   build:
     name: Build ${{ matrix.target }}
     needs: create-release
@@ -89,9 +91,7 @@ jobs:
             os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
     permissions:
-      contents: write # upload release assets
-      id-token: write # build provenance
-      attestations: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,7 +104,7 @@ jobs:
           # shellcheck disable=SC2086
           sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_DEPS
       # no build cache here: release binaries are built from scratch
-      - id: upload
+      - id: archive
         uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
         with:
           bin: openactuation
@@ -113,33 +113,67 @@ jobs:
           locked: true
           include: README.md,LICENSE,crates/openactuation/ui/assets/fonts/IBMPlexSans-OFL.txt
           checksum: sha256
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - if: runner.os == 'Linux'
-        id: deb
-        name: Build and upload the .deb
+          dry-run: true
+          dry-run-intended: true
+      - name: Collect the archive
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          ARCHIVE: ${{ steps.archive.outputs.zip || steps.archive.outputs.tar }}
+          SHA256: ${{ steps.archive.outputs.sha256 }}
+        run: mkdir dist && mv -- "$ARCHIVE" "$SHA256" dist/
+      - if: runner.os == 'Linux'
+        name: Build the .deb
         run: |
           cargo install cargo-deb --version 3.8.0 --locked
           deb=$(cargo deb -p openactuation --locked)
-          (cd "$(dirname "$deb")" && sha256sum "$(basename "$deb")" > "$(basename "$deb").sha256")
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$deb" "$deb.sha256"
-          echo "deb=$deb" >> "$GITHUB_OUTPUT"
+          mv -- "$deb" dist/
+          (cd dist && sha256sum "$(basename "$deb")" > "$(basename "$deb").sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  upload:
+    name: Upload and attest
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload release assets
+      id-token: write # build provenance
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Check the checksums
+        working-directory: dist
+        run: |
+          for f in *.sha256; do
+            # shasum on macOS writes the same format as sha256sum
+            sha256sum --check --strict "$f"
+          done
       # Signed provenance (verify with `gh attestation verify`). GitHub only offers this for
       # private repositories on Enterprise plans, so it runs once the repository is public.
       - if: github.event.repository.visibility == 'public'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ steps.upload.outputs.zip || steps.upload.outputs.tar }}
-      - if: runner.os == 'Linux' && github.event.repository.visibility == 'public'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ steps.deb.outputs.deb }}
+          subject-path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.deb
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/*
 
   publish:
     name: Publish release
-    needs: build
+    needs: upload
     runs-on: ubuntu-latest
     permissions:
       contents: write

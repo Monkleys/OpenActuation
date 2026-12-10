@@ -24,17 +24,31 @@ const PAGE_URL: &str = "http://oa.localhost/";
 #[cfg(not(windows))]
 const PAGE_URL: &str = "oa://localhost/";
 
+/// The page can talk to the app, so the web view never leaves the built-in pages (on Windows
+/// it may run with admin rights).
+fn allowed_url(url: &str) -> bool {
+    url.strip_prefix(PAGE_URL)
+        .is_some_and(|rest| !rest.starts_with('/') && !rest.starts_with('@'))
+}
+
 enum UserEvent {
     Menu(MenuEvent),
     Tray(TrayIconEvent),
     Ipc(String),
     Control(control::Command),
-    StartupChanged(Result<(), String>),
+    StartupChanged {
+        admin: bool,
+        result: Result<(), String>,
+    },
 }
 
 /// The page edits the connected keyboard's settings and the app settings as one object.
 #[derive(Deserialize, Serialize)]
 struct SettingsView {
+    /// The keyboard these settings belong to, as the page was shown them: the keyboard may
+    /// change before the page saves.
+    #[serde(default)]
+    device_id: Option<String>,
     actuation_mm: f64,
     release_gap_mm: f64,
     full_travel_mm: f64,
@@ -45,9 +59,11 @@ struct SettingsView {
 
 impl SettingsView {
     fn of(shared: &Shared) -> Self {
-        let d = shared.device_settings();
+        let id = shared.device_id();
+        let d = read(&shared.settings).device(&id);
         let s = read(&shared.settings);
         Self {
+            device_id: Some(id),
             actuation_mm: d.actuation_mm,
             release_gap_mm: d.release_gap_mm,
             full_travel_mm: d.full_travel_mm,
@@ -65,7 +81,7 @@ impl SettingsView {
             per_key: self.per_key,
         };
         device.validate()?;
-        let id = shared.device_id();
+        let id = self.device_id.unwrap_or_else(|| shared.device_id());
         let mut s = write(&shared.settings);
         s.set_device(&id, device);
         s.mac_modifiers = self.mac_modifiers;
@@ -199,6 +215,17 @@ impl SettingsWindow {
                     .expect("valid response")
             })
             .with_url(PAGE_URL)
+            .with_navigation_handler(|url| {
+                let ok = allowed_url(&url);
+                if !ok {
+                    log::warn!("blocked the settings window from opening {url}");
+                }
+                ok
+            })
+            .with_new_window_req_handler(|url, _| {
+                log::warn!("blocked the settings window from opening {url}");
+                wry::NewWindowResponse::Deny
+            })
             .with_devtools(cfg!(debug_assertions))
             .with_ipc_handler(move |req| {
                 let _ = proxy.send_event(UserEvent::Ipc(req.body().clone()));
@@ -340,14 +367,12 @@ impl Gui {
                 if self.startup_busy {
                     return;
                 }
-                write(&self.shared.settings).run_as_admin = admin;
-                self.save_settings();
                 // may wait for a UAC prompt, so it runs off the event loop
                 self.startup_busy = true;
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
-                    let _ =
-                        proxy.send_event(UserEvent::StartupChanged(autostart::set(enabled, admin)));
+                    let result = autostart::set(enabled, admin);
+                    let _ = proxy.send_event(UserEvent::StartupChanged { admin, result });
                 });
             }
         }
@@ -359,7 +384,7 @@ impl Gui {
 pub fn run(
     shared: Arc<Shared>,
     engine: JoinHandle<()>,
-    listener: control::Listener,
+    listener: Option<control::Listener>,
     open_window: bool,
 ) -> ! {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -381,10 +406,12 @@ pub fn run(
         TrayIconEvent::set_event_handler(Some(move |e| {
             let _ = p.send_event(UserEvent::Tray(e));
         }));
-        let p = proxy.clone();
-        control::serve(listener, move |cmd| {
-            let _ = p.send_event(UserEvent::Control(cmd));
-        });
+        if let Some(listener) = listener {
+            let p = proxy.clone();
+            control::serve(listener, move |cmd| {
+                let _ = p.send_event(UserEvent::Control(cmd));
+            });
+        }
     }
 
     let mut gui = Gui {
@@ -436,11 +463,16 @@ pub fn run(
                 gui.shared.quit.store(true, Ordering::Relaxed)
             }
             Event::UserEvent(UserEvent::Ipc(body)) => gui.handle_ipc(&body),
-            Event::UserEvent(UserEvent::StartupChanged(result)) => {
+            Event::UserEvent(UserEvent::StartupChanged { admin, result }) => {
                 gui.startup_busy = false;
                 gui.startup = autostart::status();
-                if let Err(e) = result {
-                    gui.push_error(&e);
+                match result {
+                    // remembered only once it took effect
+                    Ok(()) => {
+                        write(&gui.shared.settings).run_as_admin = admin;
+                        gui.save_settings();
+                    }
+                    Err(e) => gui.push_error(&e),
                 }
                 gui.push_state();
             }
@@ -478,4 +510,77 @@ pub fn run(
             *flow = ControlFlow::Exit;
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::Shared;
+    use openactuation_core::settings::Settings;
+
+    #[test]
+    fn only_the_built_in_pages_may_load() {
+        assert!(allowed_url(PAGE_URL));
+        assert!(allowed_url(&format!("{PAGE_URL}assets/case.webp")));
+        assert!(!allowed_url("https://example.com/"));
+        assert!(!allowed_url("file:///etc/passwd"));
+        assert!(!allowed_url("about:blank"));
+        // look-alikes of the page's address
+        assert!(!allowed_url(&format!(
+            "{}.evil.com/",
+            PAGE_URL.trim_end_matches('/')
+        )));
+        assert!(!allowed_url(&format!("{PAGE_URL}/evil.com")));
+        assert!(!allowed_url(&format!("{PAGE_URL}@evil.com")));
+    }
+
+    fn view(json: serde_json::Value) -> SettingsView {
+        serde_json::from_value(json).unwrap()
+    }
+
+    fn base() -> serde_json::Value {
+        serde_json::json!({
+            "actuation_mm": 1.5, "release_gap_mm": 0.3, "full_travel_mm": 3.6,
+            "per_key": {}, "mac_modifiers": "standard", "run_as_admin": false,
+        })
+    }
+
+    #[test]
+    fn settings_go_to_the_keyboard_the_page_showed() {
+        let shared = Shared::new(Settings::default(), None);
+        let mut json = base();
+        json["device_id"] = "kb-a".into();
+        // meanwhile, no keyboard (or another one) is connected
+        view(json).apply(&shared).unwrap();
+        let s = read(&shared.settings);
+        assert_eq!(s.device("kb-a").actuation_mm, 1.5);
+        assert!(
+            !s.devices
+                .contains_key(openactuation_core::settings::DEFAULT_DEVICE)
+        );
+    }
+
+    #[test]
+    fn settings_without_a_keyboard_go_to_the_connected_one() {
+        let shared = Shared::new(Settings::default(), None);
+        view(base()).apply(&shared).unwrap();
+        let id = shared.device_id();
+        assert_eq!(read(&shared.settings).device(&id).actuation_mm, 1.5);
+    }
+
+    #[test]
+    fn the_page_sees_which_keyboard_it_edits() {
+        let shared = Shared::new(Settings::default(), None);
+        let v = serde_json::to_value(SettingsView::of(&shared)).unwrap();
+        assert_eq!(v["device_id"], shared.device_id());
+    }
+
+    #[test]
+    fn invalid_settings_change_nothing() {
+        let shared = Shared::new(Settings::default(), None);
+        let mut json = base();
+        json["actuation_mm"] = 9.0.into();
+        assert!(view(json).apply(&shared).is_err());
+        assert_eq!(*read(&shared.settings), Settings::default());
+    }
 }
