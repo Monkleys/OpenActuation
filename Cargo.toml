@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/openactuation"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -12,8 +12,8 @@ repository = "https://github.com/Monkleys/openactuation"
 authors = ["openactuation contributors"]
 
 [workspace.dependencies]
-openactuation-core = { path = "crates/openactuation-core", version = "0.1.0" }
-openactuation-devices = { path = "crates/openactuation-devices", version = "0.1.0" }
+openactuation-core = { path = "crates/openactuation-core", version = "0.2.0" }
+openactuation-devices = { path = "crates/openactuation-devices", version = "0.2.0" }
 clap = { version = "4.6.10", features = ["derive"] }
 ctrlc = { version = "3.5.4", features = ["termination"] }
 directories = "6.0.0"
