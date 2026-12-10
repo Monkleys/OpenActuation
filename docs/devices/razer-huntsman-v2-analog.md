@@ -32,7 +32,9 @@ usage `0x00`), sent only in mode `0x03`:
 - About 700 reports per second while keys are moving.
 
 On Windows, interface 1 appears as several HID devices, one per collection. Only one of them sends
-report `0x07`.
+report `0x07`. On Linux and macOS each interface is one device that carries all its collections.
+
+Tested on Windows 11 and on Ubuntu 24.04 (hidraw, typing through uinput).
 
 ## How it was found
 

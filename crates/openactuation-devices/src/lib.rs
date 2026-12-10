@@ -85,7 +85,7 @@ pub fn supported() -> Vec<&'static str> {
 /// udev rules giving the logged-in user access to every supported keyboard and to uinput.
 pub fn udev_rules() -> String {
     let mut rules = String::from(
-        "# openactuation: /etc/udev/rules.d/70-openactuation.rules\n\
+        "# openactuation: lets the logged-in user use supported keyboards and type through uinput\n\
          KERNEL==\"uinput\", SUBSYSTEM==\"misc\", OPTIONS+=\"static_node=uinput\", TAG+=\"uaccess\"\n",
     );
     for driver in DRIVERS {
@@ -110,5 +110,17 @@ pub fn legacy_settings() -> openactuation_core::settings::Legacy<'static> {
     openactuation_core::settings::Legacy {
         device: razer::huntsman_v2_analog::DEVICE_ID,
         key: &key,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn packaged_udev_rules_are_current() {
+        assert_eq!(
+            include_str!("../../../packaging/linux/70-openactuation.rules"),
+            super::udev_rules(),
+            "regenerate packaging/linux/70-openactuation.rules with `openactuation udev-rules`"
+        );
     }
 }

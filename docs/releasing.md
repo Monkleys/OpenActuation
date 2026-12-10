@@ -29,8 +29,9 @@ A version with a suffix, such as `v0.2.0-rc.1`, is published as a pre-release.
 3. **Draft**: a draft release is created, with the changelog section as its notes.
 4. **Build**: Windows (x86_64), macOS (universal) and Linux (x86_64, built on Ubuntu 22.04 for
    older glibc) archives are built with `--locked`, from scratch, and uploaded with SHA-256
-   checksums. Once the repository is public, each archive also gets a signed build provenance
-   attestation:
+   checksums. The Linux job also builds a .deb with `cargo deb`, which installs the udev rules
+   from `packaging/linux`. Once the repository is public, each archive also gets a signed build
+   provenance attestation:
 
    ```sh
    gh attestation verify openactuation-v0.2.0-x86_64-pc-windows-msvc.zip --repo Monkleys/openactuation

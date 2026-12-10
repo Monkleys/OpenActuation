@@ -20,8 +20,8 @@ env:
   CARGO_INCREMENTAL: 0
   RUSTFLAGS: -D warnings
   RUSTDOCFLAGS: -D warnings
-  # libraries wry (WebKitGTK), tray-icon (appindicator) and muda (xdo) link against on Linux
-  LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
+  # libraries wry (WebKitGTK) and tray-icon (appindicator) link against on Linux
+  LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
 
 jobs:
   fmt:

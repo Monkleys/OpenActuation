@@ -6,3 +6,5 @@ pub mod gui;
 pub mod logger;
 pub mod paths;
 pub mod platform;
+#[cfg(target_os = "linux")]
+pub mod setup;

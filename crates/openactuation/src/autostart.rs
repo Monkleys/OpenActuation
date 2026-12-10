@@ -460,7 +460,13 @@ mod linux {
     use super::*;
 
     pub fn installed_path() -> PathBuf {
-        home().join(".local/bin/openactuation")
+        packaged().unwrap_or_else(|| home().join(".local/bin/openactuation"))
+    }
+
+    fn packaged() -> Option<PathBuf> {
+        std::env::current_exe()
+            .ok()
+            .filter(|p| p.starts_with("/usr/"))
     }
 
     fn entry_path() -> PathBuf {

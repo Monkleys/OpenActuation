@@ -1,0 +1,4 @@
+# openactuation: lets the logged-in user use supported keyboards and type through uinput
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"
+# Razer Huntsman V2 Analog
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0266", TAG+="uaccess"

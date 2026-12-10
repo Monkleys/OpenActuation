@@ -57,8 +57,9 @@ enum Cmd {
         #[arg(long, default_value_t = 20)]
         seconds: u64,
     },
-    /// Print the udev rules that let openactuation use the keyboard and type without root.
+    /// Print the udev rules, for packaging.
     #[cfg(target_os = "linux")]
+    #[command(hide = true)]
     UdevRules,
     #[command(hide = true)]
     Startup {
@@ -112,6 +113,13 @@ fn run(open_window: bool, headless: bool) -> Result<()> {
         log::info!("already running");
         return Ok(());
     };
+    #[cfg(target_os = "linux")]
+    if open_window
+        && openactuation::setup::needs_rules()
+        && let Err(e) = openactuation::setup::install_rules()
+    {
+        log::warn!("{e:#}");
+    }
     let registry = Registry::new().context("cannot access USB devices")?;
     let path = app::settings_path();
     let settings = Settings::load(&path, &openactuation_devices::legacy_settings());
@@ -157,11 +165,15 @@ fn quit_running() -> bool {
     true
 }
 
-#[cfg(target_os = "linux")]
-const UDEV_RULES: &str = "/etc/udev/rules.d/70-openactuation.rules";
-
 fn install(admin: bool) -> Result<()> {
     quit_running();
+    #[cfg(target_os = "linux")]
+    if openactuation::setup::needs_rules() {
+        println!(
+            "openactuation needs permission to use the keyboard. Asking for your password once."
+        );
+        openactuation::setup::install_rules()?;
+    }
     autostart::set(true, admin)
         .map_err(|e| anyhow!(e))
         .context("cannot turn on start at login")?;
@@ -169,14 +181,6 @@ fn install(admin: bool) -> Result<()> {
         .map_err(|e| anyhow!(e))
         .context("cannot start the installed copy")?;
     println!("Installed: openactuation starts at login and is running now.");
-    #[cfg(target_os = "linux")]
-    if !std::path::Path::new(UDEV_RULES).exists() {
-        println!(
-            "Without root it needs udev rules to use the keyboard. Install them with:\n  \
-             openactuation udev-rules | sudo tee {UDEV_RULES}\n  \
-             sudo udevadm control --reload && sudo udevadm trigger"
-        );
-    }
     Ok(())
 }
 

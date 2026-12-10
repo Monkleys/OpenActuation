@@ -18,7 +18,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
+  LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
 
 jobs:
   verify:
@@ -107,12 +107,28 @@ jobs:
           include: README.md,LICENSE,crates/openactuation/ui/assets/fonts/Michroma-OFL.txt,crates/openactuation/ui/assets/fonts/IBMPlexSans-OFL.txt,crates/openactuation/ui/assets/fonts/DSEG-OFL.txt
           checksum: sha256
           token: ${{ secrets.GITHUB_TOKEN }}
+      - if: runner.os == 'Linux'
+        id: deb
+        name: Build and upload the .deb
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cargo install cargo-deb --version 3.8.0 --locked
+          deb=$(cargo deb -p openactuation --locked)
+          (cd "$(dirname "$deb")" && sha256sum "$(basename "$deb")" > "$(basename "$deb").sha256")
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$deb" "$deb.sha256"
+          echo "deb=$deb" >> "$GITHUB_OUTPUT"
       # Signed provenance (verify with `gh attestation verify`). GitHub only offers this for
       # private repositories on Enterprise plans, so it runs once the repository is public.
       - if: github.event.repository.visibility == 'public'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.upload.outputs.zip || steps.upload.outputs.tar }}
+      - if: runner.os == 'Linux' && github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.deb.outputs.deb }}
 
   publish:
     name: Publish release

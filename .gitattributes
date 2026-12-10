@@ -1,0 +1,3 @@
+# Packaged files are compared byte for byte with generated output and run on Linux.
+packaging/linux/** text eol=lf
+packaging/linux/*.png binary

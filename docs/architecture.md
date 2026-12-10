@@ -13,7 +13,8 @@ Three crates:
    or the OS won't accept typed keys (`Platform::input_ready`, the Windows lock screen).
 3. Depth reports go to the `Engine`, which compares each key with its press and release thresholds and
    produces key events.
-4. A `Platform` sends them to the OS: `SendInput` on Windows, Quartz events on macOS.
+4. A `Platform` sends them to the OS: `SendInput` on Windows, Quartz events on macOS, a uinput
+   virtual keyboard on Linux.
 5. Typing is handed back on every exit path. On the engine thread this happens in `Drop`, which also
    runs on a panic. A panic on another thread can end the process without unwinding the engine thread,
    so a panic hook stops the engine and waits for the hand-back first.
@@ -25,11 +26,11 @@ Settings are stored per keyboard, by device id, with a default entry for new key
 
 ## Settings window
 
-A system web view (WebView2, WebKit) showing `ui/index.html`, served from inside the binary. The engine
+A system web view (WebView2, WebKit, WebKitGTK) showing `ui/index.html`, served from inside the binary. The engine
 runs on its own thread and shares status, live key depths, the device and the settings with the window
 through `app::Shared`. The keyboard drawing comes from the device's layout.
 
 ## Single instance
 
-A named pipe (Windows) or Unix socket (macOS), restricted to the current user, keeps a second copy from
+A named pipe (Windows) or Unix socket (macOS, Linux), restricted to the current user, keeps a second copy from
 starting and carries two commands: `show` and `quit`.

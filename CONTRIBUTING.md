@@ -14,6 +14,8 @@ with the output of `openactuation probe <vid:pid>`.
 
 ## Building
 
+On Linux, install the GUI libraries first: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev`.
+
 ```sh
 cargo build
 cargo test --workspace

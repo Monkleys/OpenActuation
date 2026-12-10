@@ -1,6 +1,6 @@
 //! Keys are typed through a uinput virtual keyboard, so they arrive like a real keyboard's: on
 //! X11, Wayland, the console and the lock screen. Needs write access to /dev/uinput
-//! (`openactuation udev-rules`).
+//! (see `setup.rs`).
 
 use super::Platform;
 use openactuation_core::keys::{self, KeyId};
@@ -193,7 +193,7 @@ impl Platform for Linux {
 
     fn input_ready(&self) -> Result<(), String> {
         self.ensure_keyboard().map_err(|e| {
-            format!("cannot create a virtual keyboard ({e}); see `openactuation udev-rules`")
+            format!("cannot create a virtual keyboard ({e}); run `openactuation install`")
         })
     }
 

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=openactuation
+Comment=Adjustable actuation for analog keyboards
+Exec=openactuation
+Icon=openactuation
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;analog;actuation;

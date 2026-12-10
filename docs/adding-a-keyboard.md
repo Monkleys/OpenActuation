@@ -24,12 +24,13 @@ second keyboard or a mouse nearby: while a keyboard is in depth mode, it doesn't
 
 Copy `crates/openactuation-devices/src/razer/huntsman_v2_analog.rs`. A driver has:
 
-- a `Driver` that matches the USB ids and opens the device (`hid::paths` and `hid::open` help),
+- a `Driver` that lists its USB ids and opens the device. The ids also go into the Linux udev rules (`hid::paths` and `hid::open` help),
 - a `Device` with `take_over`, `hand_back`, `read`, and `info`,
 - a table from the keyboard's key codes to `KeyId`s (USB HID usages, in `openactuation_core::keys`),
 - in `info`:
   - a layout: `ansi_full_size()`, `ansi_tkl()`, `ansi_60()`, or your own with `Layout::from_rows`,
-  - `vendor_apps`: the vendor's software, so openactuation pauses while it runs,
+  - `vendor_apps`: the vendor's software, so openactuation pauses while it runs (Windows process
+    names, macOS path fragments, Linux names as in `/proc/<pid>/comm`),
   - `full_travel_mm`: the key travel at which the keyboard reports 255. Start with the switch's
     published total travel; if `monitor` shows a light press at a depth that looks too deep, lower it.
 
