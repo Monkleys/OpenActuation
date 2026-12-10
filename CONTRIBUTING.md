@@ -59,7 +59,24 @@ The interface images in `crates/openactuation/ui/assets` were rendered in Blende
 folder describes their layout (frame sizes, label positions, the edges of the key area). The icon drawing
 is `assets/icon-line.png`. If a keyboard needs a keycap size that isn't there, open an issue.
 
+**Commits and pull requests.** PRs are squash-merged, so the PR title becomes the commit on `main` and
+must follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, for
+example `fix(linux): release the keyboard on Ctrl+C`. A check blocks titles that don't match.
+
+| Type | Version bump | Changelog section |
+| --- | --- | --- |
+| `feat` | minor | Added |
+| `fix`, `perf` | patch | Fixed, Performance |
+| `deps` | patch | Dependencies |
+| `docs` | patch | Documentation |
+| `refactor`, `test`, `ci`, `build`, `chore`, `style` | none | not listed |
+| `!` after the type, or a `BREAKING CHANGE:` footer | major (minor before 1.0) | |
+
+Scopes are optional: `windows`, `macos`, `linux`, `devices`, `gui`, `core`. Write the summary for users;
+it goes into the changelog as written. Don't edit `CHANGELOG.md` or the version by hand.
+
 ## Releases
 
-Move the `Unreleased` changelog entries under a new version, set the version in the root `Cargo.toml`,
-and push a tag such as `v0.2.0`. The release workflow builds and uploads the binaries.
+Releases follow [semantic versioning](https://semver.org) and are automated. After changes reach `main`,
+a release PR opens with the next version and changelog. Merging it tags the release, and the release
+workflow builds and publishes the binaries. Details are in [docs/releasing.md](docs/releasing.md).
