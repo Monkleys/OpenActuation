@@ -111,10 +111,10 @@ mod sys {
             for stream in self.0.incoming().flatten() {
                 let _ = stream.set_read_timeout(Some(CLIENT_TIMEOUT));
                 let mut line = String::new();
-                if BufReader::new(&stream).read_line(&mut line).is_ok() {
-                    if let Some(reply) = handle(&line) {
-                        let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
-                    }
+                if BufReader::new(&stream).read_line(&mut line).is_ok()
+                    && let Some(reply) = handle(&line)
+                {
+                    let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
                 }
             }
         }
@@ -262,19 +262,18 @@ mod sys {
                         &mut n,
                         std::ptr::null_mut(),
                     ) != 0
+                        && let Some(reply) = handle(&String::from_utf8_lossy(&buf[..n as usize]))
                     {
-                        if let Some(reply) = handle(&String::from_utf8_lossy(&buf[..n as usize])) {
-                            let reply = format!("{reply}\n");
-                            let mut written = 0u32;
-                            WriteFile(
-                                pipe,
-                                reply.as_ptr(),
-                                reply.len() as u32,
-                                &mut written,
-                                std::ptr::null_mut(),
-                            );
-                            FlushFileBuffers(pipe);
-                        }
+                        let reply = format!("{reply}\n");
+                        let mut written = 0u32;
+                        WriteFile(
+                            pipe,
+                            reply.as_ptr(),
+                            reply.len() as u32,
+                            &mut written,
+                            std::ptr::null_mut(),
+                        );
+                        FlushFileBuffers(pipe);
                     }
                     DisconnectNamedPipe(pipe);
                 }

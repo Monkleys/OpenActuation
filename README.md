@@ -33,7 +33,7 @@ xattr -d com.apple.quarantine ./openactuation
 
 Allow Input Monitoring and Accessibility when macOS asks.
 
-**From source** (Rust 1.85 or newer):
+**From source** (Rust 1.88 or newer):
 
 ```sh
 cargo install --git https://github.com/Monkleys/openactuation openactuation

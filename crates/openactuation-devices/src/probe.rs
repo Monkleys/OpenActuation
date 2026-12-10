@@ -54,12 +54,12 @@ pub fn probe(vendor_id: u16, product_id: u16, seconds: u64, out: &mut dyn Write)
     while Instant::now() < until {
         let mut idle = true;
         for (i, dev) in &open {
-            if let Ok(n) = dev.read_timeout(&mut buf, 0) {
-                if n > 0 {
-                    idle = false;
-                    let hex: Vec<String> = buf[..n].iter().map(|b| format!("{b:02x}")).collect();
-                    writeln!(out, "  #{i}: {}", hex.join(" ")).map_err(io)?;
-                }
+            if let Ok(n) = dev.read_timeout(&mut buf, 0)
+                && n > 0
+            {
+                idle = false;
+                let hex: Vec<String> = buf[..n].iter().map(|b| format!("{b:02x}")).collect();
+                writeln!(out, "  #{i}: {}", hex.join(" ")).map_err(io)?;
             }
         }
         if idle {

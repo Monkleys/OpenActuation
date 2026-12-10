@@ -17,7 +17,7 @@ pub struct VendorApp {
     pub windows: &'static [&'static str],
     /// Substrings of process paths.
     pub macos: &'static [&'static str],
-    /// Process names as in /proc/<pid>/comm, which cuts them to 15 characters.
+    /// Process names as in `/proc/<pid>/comm`, which cuts them to 15 characters.
     pub linux: &'static [&'static str],
 }
 

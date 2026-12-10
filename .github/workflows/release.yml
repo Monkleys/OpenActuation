@@ -1,41 +1,127 @@
 name: Release
 
-# Push a tag like v0.1.0 to build the binaries and publish a GitHub release.
+# Push a tag like v0.1.0 to release. The tag must match the version in Cargo.toml and
+# CHANGELOG.md must have a section for it; see docs/releasing.md.
+#
+# verify + full CI  ->  draft release  ->  build and upload binaries  ->  publish
+# Nothing becomes public until every binary is built and uploaded.
+
 on:
   push:
-    tags: ["v[0-9]+.*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  LINUX_DEPS: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
 
 jobs:
-  create-release:
+  verify:
+    name: Verify tag, version and changelog
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/create-gh-release-action@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag matches Cargo.toml and CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match Cargo.toml version $version"
+            exit 1
+          fi
+          if ! grep -Eq "^## \[?v?${version//./\\.}\]?( |$)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $version' section"
+            exit 1
+          fi
+
+  ci:
+    name: CI
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  create-release:
+    name: Create draft release
+    needs: [verify, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/create-gh-release-action@045e5c0ed9c50cc1f96de7e891a09ad3daea245f # v1.12.0
         with:
           changelog: CHANGELOG.md
+          draft: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  upload-binaries:
+  build:
+    name: Build ${{ matrix.target }}
     needs: create-release
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
           - target: universal-apple-darwin
             os: macos-latest
+          # the oldest supported runner, so the binary runs on older glibc
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write # upload release assets
+      id-token: write # build provenance
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/upload-rust-binary-action@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+        with:
+          toolchain: stable
+      - if: runner.os == 'Linux'
+        run: | # LINUX_DEPS is a space-separated package list, split on purpose
+          # shellcheck disable=SC2086
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_DEPS
+      # no build cache here: release binaries are built from scratch
+      - id: upload
+        uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
         with:
           bin: openactuation
           target: ${{ matrix.target }}
           archive: $bin-$tag-$target
+          locked: true
           include: README.md,LICENSE,crates/openactuation/ui/assets/fonts/Michroma-OFL.txt,crates/openactuation/ui/assets/fonts/IBMPlexSans-OFL.txt,crates/openactuation/ui/assets/fonts/DSEG-OFL.txt
           checksum: sha256
           token: ${{ secrets.GITHUB_TOKEN }}
+      # Signed provenance (verify with `gh attestation verify`). GitHub only offers this for
+      # private repositories on Enterprise plans, so it runs once the repository is public.
+      - if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.upload.outputs.zip || steps.upload.outputs.tar }}
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

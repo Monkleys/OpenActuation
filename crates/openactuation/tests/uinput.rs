@@ -23,7 +23,10 @@ fn event_node() -> File {
             return File::open(format!("/dev/input/{}", e.file_name().to_string_lossy()))
                 .expect("open the event node");
         }
-        assert!(Instant::now() < until, "the virtual keyboard never appeared");
+        assert!(
+            Instant::now() < until,
+            "the virtual keyboard never appeared"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -32,7 +35,9 @@ fn event_node() -> File {
 fn read_events(node: &mut File, n: usize) -> Vec<(u16, u16, i32)> {
     let mut buf = vec![0u8; 24 * n];
     node.read_exact(&mut buf).expect("read events");
-    buf.chunks_exact(24)
+    buf.as_chunks::<24>()
+        .0
+        .iter()
         .map(|e| {
             (
                 u16::from_ne_bytes([e[16], e[17]]),

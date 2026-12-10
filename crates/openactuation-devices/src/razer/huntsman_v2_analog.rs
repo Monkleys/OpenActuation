@@ -138,9 +138,11 @@ pub fn parse_report(report: &[u8]) -> Option<Depths> {
     }
     Some(
         pairs
-            .chunks_exact(2)
-            .filter(|p| p[0] != 0)
-            .filter_map(|p| key_id(p[0]).map(|k| (k, p[1])))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter(|&&[key, _]| key != 0)
+            .filter_map(|&[key, depth]| key_id(key).map(|k| (k, depth)))
             .collect(),
     )
 }

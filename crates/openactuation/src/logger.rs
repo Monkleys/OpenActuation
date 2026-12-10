@@ -30,10 +30,10 @@ impl Log for Logger {
             r.args()
         );
         eprint!("{line}");
-        if let Some(file) = &self.file {
-            if let Ok(mut f) = file.lock() {
-                let _ = f.write_all(line.as_bytes());
-            }
+        if let Some(file) = &self.file
+            && let Ok(mut f) = file.lock()
+        {
+            let _ = f.write_all(line.as_bytes());
         }
     }
 
