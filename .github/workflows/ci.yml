@@ -6,6 +6,8 @@ on:
   pull_request:
   merge_group:
   workflow_call:
+  # release-plz starts CI on its release PR this way (see release-plz.yml)
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -110,12 +112,42 @@ jobs:
           args: -color
 
   # The one check branch protection requires, so the job list can change without editing rules.
+  # It passes only if every gated job succeeded. Skipped or cancelled count as failure: a matrix
+  # leg that never got a runner once left `needs` looking successful, so each job of this run
+  # is also checked individually.
   ci-ok:
     name: CI ok
     if: always()
     needs: [fmt, check, msrv, deny, workflows]
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
-      - run: echo "all checks passed"
+      - name: Every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          bad=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<<"$NEEDS")
+          if [ -n "$bad" ]; then
+            echo "::error::not successful: $bad"
+            exit 1
+          fi
+      - name: Every job and matrix leg in this run succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # job names of this workflow; also matches them as "CI / ..." when called from release.yml
+          GATED: "Format|Lint and test|Minimum Rust version|Dependencies|Workflows"
+        run: |
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | "\(.name)\t\(.conclusion // .status)"')
+          echo "$jobs"
+          gated=$(grep -E "$GATED" <<<"$jobs" || true)
+          if [ -z "$gated" ]; then
+            echo "::error::found none of the gated jobs in this run"
+            exit 1
+          fi
+          bad=$(awk -F'\t' '$2 != "success"' <<<"$gated")
+          if [ -n "$bad" ]; then
+            echo "::error::not successful: $bad"
+            exit 1
+          fi

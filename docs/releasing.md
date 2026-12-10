@@ -1,24 +1,54 @@
 # Releasing
 
-Releases are built by GitHub Actions from a version tag. Nobody uploads binaries by hand.
+openactuation follows [Semantic Versioning](https://semver.org). Versions are worked out from
+commit messages, and releases are built by GitHub Actions from a version tag. Nobody edits
+version numbers or uploads binaries by hand.
 
-## Steps
+## Versioning
 
-1. On a branch, set the version in the root `Cargo.toml` (`[workspace.package]` and the two
-   `[workspace.dependencies]` entries for the openactuation crates), then run `cargo check` so
-   `Cargo.lock` follows.
-2. In `CHANGELOG.md`, rename `## Unreleased` to `## 0.2.0 - 2026-12-31` (the new version and
-   today's date) and start a new empty `## Unreleased` above it.
-3. Open a pull request, let CI pass, merge it.
-4. Tag the merge commit and push the tag:
+Pull requests are squash-merged, and the PR title becomes the commit message on `main`. Titles
+must be [Conventional Commits](https://www.conventionalcommits.org) (the *PR title* check
+enforces it):
 
-   ```sh
-   git switch main && git pull
-   git tag -a v0.2.0 -m "openactuation 0.2.0"
-   git push origin v0.2.0
-   ```
+| Title | Version bump | Changelog section |
+| --- | --- | --- |
+| `feat: per-key release gap` | minor | Added |
+| `fix(macos): key repeat stops after unlock` | patch | Fixed |
+| `perf: …` | patch | Performance |
+| `deps: bump wry to 0.58` | patch | Dependencies |
+| `docs: …` | patch | Documentation |
+| `refactor:`, `test:`, `ci:`, `build:`, `chore:`, `style:` | patch | not listed |
+| `feat!: …` or a `BREAKING CHANGE:` footer | major (minor while below 1.0) | as its type |
 
-A version with a suffix, such as `v0.2.0-rc.1`, is published as a pre-release.
+What counts as breaking for an app: a settings file that older versions can't read, a removed or
+renamed command or flag, or a supported keyboard dropped. The optional scope names the area:
+`windows`, `macos`, `linux`, `devices`, `gui`, `core`.
+
+All three crates share one version and one tag, `vX.Y.Z`, and one `CHANGELOG.md`.
+
+## How a release happens
+
+1. Merge pull requests into `main` as usual.
+2. The *Release PR* workflow ([release-plz](https://release-plz.dev), configured in
+   `release-plz.toml`) keeps one pull request open, titled `chore: release vX.Y.Z`. It bumps the
+   version in `Cargo.toml` and `Cargo.lock` and adds the changelog entries for every commit since
+   the last tag. It updates itself as more pull requests are merged. Edit its changelog text
+   freely before merging.
+3. When you want to ship, merge the release PR. The workflow tags the merge commit `vX.Y.Z` and
+   starts the release pipeline below.
+
+To release by hand instead (for example a pre-release such as `v0.3.0-rc.1`, which is published
+as a pre-release): set the version in `Cargo.toml`, add a `## [X.Y.Z] - date` section to
+`CHANGELOG.md`, merge that, then tag the merge commit and push the tag:
+
+```sh
+git switch main && git pull
+git tag -a v0.3.0-rc.1 -m "openactuation 0.3.0-rc.1"
+git push origin v0.3.0-rc.1
+```
+
+Tags pushed with the default GitHub token don't start other workflows, so the Release PR workflow
+starts CI on its pull request and the release pipeline on its tag with `workflow_dispatch`.
 
 ## What the pipeline does
 

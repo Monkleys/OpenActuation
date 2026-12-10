@@ -30,8 +30,7 @@
         "require_last_push_approval": false,
         "required_review_thread_resolution": true,
         "allowed_merge_methods": [
-          "squash",
-          "rebase"
+          "squash"
         ]
       }
     },
@@ -42,6 +41,10 @@
         "required_status_checks": [
           {
             "context": "CI ok",
+            "integration_id": 15368
+          },
+          {
+            "context": "Conventional title",
             "integration_id": 15368
           }
         ]

@@ -9,6 +9,8 @@ name: Release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  # release-plz starts this on the tag it pushed (see release-plz.yml); run it on a tag only
+  workflow_dispatch:
 
 permissions: {}
 
@@ -34,12 +36,16 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::run this workflow on a v* tag, not on $GITHUB_REF"
+            exit 1
+          fi
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
           if [ "v$version" != "$TAG" ]; then
             echo "::error::tag $TAG does not match Cargo.toml version $version"
             exit 1
           fi
-          if ! grep -Eq "^## \[?v?${version//./\\.}\]?( |$)" CHANGELOG.md; then
+          if ! grep -Eq "^## \[?v?${version//./\\.}\]?([ (]|$)" CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no '## $version' section"
             exit 1
           fi
@@ -48,6 +54,7 @@ jobs:
     name: CI
     permissions:
       contents: read
+      actions: read # CI ok reads the run's job results
     uses: ./.github/workflows/ci.yml
 
   create-release:

@@ -9,8 +9,9 @@ for f in .github/rulesets/*.json; do
 done
 ```
 
-- `main.json`: changes reach `main` only through a pull request whose `CI ok` check passed against
-  the latest `main`; no force pushes, no deletion, linear history, squash or rebase merges.
+- `main.json`: changes reach `main` only through a squash-merged pull request whose `CI ok` and
+  `Conventional title` checks passed against the latest `main`; no force pushes, no deletion,
+  linear history.
 - `release-tags.json`: `v*` tags can't be moved or deleted once pushed, so a published release
   always matches its source.
 

@@ -1,0 +1,50 @@
+# release-plz: reads Conventional Commit messages on main, opens a release PR that bumps the
+# version and updates CHANGELOG.md, and tags the release when that PR is merged.
+# See docs/releasing.md and https://release-plz.dev/docs/config
+
+[workspace]
+# versions come from v* git tags; nothing is published to crates.io
+git_only = true
+publish = false
+semver_check = false # an app, not a library: the version tracks behaviour users see
+# feat: bumps the minor version even before 1.0 (fix: and others bump the patch)
+features_always_increment_minor = true
+# release only when the release PR is merged, not on every push to main
+release_always = false
+# the GitHub release, its notes and binaries come from .github/workflows/release.yml
+git_release_enable = false
+# one tag (and changelog) for the project, written by the openactuation package below
+git_tag_enable = false
+git_tag_name = "v{{ version }}"
+changelog_update = false
+pr_labels = ["release"]
+
+[[package]]
+name = "openactuation"
+git_tag_enable = true
+changelog_update = true
+changelog_path = "./CHANGELOG.md"
+changelog_include = ["openactuation-core", "openactuation-devices"]
+version_group = "openactuation"
+
+[[package]]
+name = "openactuation-core"
+version_group = "openactuation"
+
+[[package]]
+name = "openactuation-devices"
+version_group = "openactuation"
+
+[changelog]
+# Conventional Commit types to changelog sections; anything else is left out
+commit_parsers = [
+    { message = "^feat", group = "Added" },
+    { message = "^fix", group = "Fixed" },
+    { message = "^perf", group = "Performance" },
+    { message = "^revert", group = "Reverted" },
+    { message = "^(deps|build\\(deps\\))", group = "Dependencies" },
+    { message = "^docs", group = "Documentation" },
+    { message = "^chore\\(release\\)|^chore: release", skip = true },
+    { message = "^(refactor|test|ci|chore|style|build)", skip = true },
+    { body = ".*security", group = "Security" },
+]

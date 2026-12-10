@@ -1,0 +1,31 @@
+name: PR title
+
+# Pull requests are squash-merged with their title as the commit message, and release-plz reads
+# those messages to pick the next version and write the changelog. So the title must be a
+# Conventional Commit: https://www.conventionalcommits.org
+#
+#   feat: per-key release gap           -> minor version, "Added"
+#   fix(macos): repeat stops on unlock  -> patch version, "Fixed"
+#   feat!: new settings format          -> breaking: major (minor while below 1.0)
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  conventional:
+    name: Conventional title
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert|deps'
+          if [[ "$TITLE" =~ ^($types)(\([a-z0-9._/-]+\))?!?:\ [^[:space:]] ]]; then
+            echo "ok: $TITLE"
+          else
+            echo "::error::PR title must look like 'type(scope): summary', with type one of: ${types//|/, }. Got: $TITLE"
+            exit 1
+          fi
