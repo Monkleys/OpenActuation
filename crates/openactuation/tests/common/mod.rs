@@ -150,7 +150,16 @@ impl Harness {
         Self::start_with(keyboards, settings, FAST)
     }
 
+    /// Like `start`, but the vendor app is already running when the engine starts.
+    pub fn start_with_vendor_running(keyboards: usize, settings: Settings) -> Self {
+        Self::build(keyboards, settings, FAST, true)
+    }
+
     pub fn start_with(keyboards: usize, settings: Settings, timing: Timing) -> Self {
+        Self::build(keyboards, settings, timing, false)
+    }
+
+    fn build(keyboards: usize, settings: Settings, timing: Timing, vendor_running: bool) -> Self {
         let log: Log = Arc::default();
         let scripts: Vec<Script> = (0..keyboards).map(|_| Script::default()).collect();
         let devices = scripts
@@ -169,7 +178,7 @@ impl Harness {
                 log: log.clone(),
             })
             .collect();
-        let vendor_running = Arc::new(AtomicBool::new(false));
+        let vendor_running = Arc::new(AtomicBool::new(vendor_running));
         let locked = Arc::new(AtomicBool::new(false));
         let shared = Shared::new(settings, None);
         let platform = FakePlatform {

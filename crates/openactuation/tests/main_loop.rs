@@ -30,8 +30,8 @@ fn waits_while_no_keyboard_is_connected() {
 
 #[test]
 fn does_not_take_over_while_the_vendor_app_runs() {
-    let mut h = Harness::start(1, Settings::default());
-    h.vendor_running.store(true, Ordering::SeqCst);
+    // Set before the engine starts; setting it afterwards races the first take-over.
+    let mut h = Harness::start_with_vendor_running(1, Settings::default());
     h.wait("pause", |_| h.status() == "paused: Fake Vendor is running");
     assert!(!h.events().contains(&"take_over".to_string()));
     h.vendor_running.store(false, Ordering::SeqCst);
