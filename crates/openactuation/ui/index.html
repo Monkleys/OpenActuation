@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openactuation</title>
+<style>
+  /* Images are Blender renders described by assets/art.json; CSS only positions them.
+     Fonts: Michroma for labels, IBM Plex Sans for text and legends, DSEG14 for the display. */
+  @font-face { font-family: "Michroma"; src: url("assets/fonts/Michroma-Regular.ttf") format("truetype"); }
+  @font-face { font-family: "Plex"; font-weight: 400; src: url("assets/fonts/IBMPlexSans-Regular-Latin1.woff2") format("woff2"); }
+  @font-face { font-family: "Plex"; font-weight: 500; src: url("assets/fonts/IBMPlexSans-Medium-Latin1.woff2") format("woff2"); }
+  @font-face { font-family: "Plex"; font-weight: 600 700; src: url("assets/fonts/IBMPlexSans-SemiBold-Latin1.woff2") format("woff2"); }
+  @font-face { font-family: "DSEG14"; src: url("assets/fonts/DSEG14Classic-Bold.ttf") format("truetype"); }
+  :root {
+    --desk: #2E2B27; --putty: #CBC2AB; --print: #4A463F; --ink: #262421;
+    --amber: #FFA43A; --amber-glow: rgba(255, 140, 30, .55); --red: #D7301A;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    background: radial-gradient(ellipse at 50% 30%, #3A3631 0%, var(--desk) 70%);
+    min-height: 100vh; color: var(--ink);
+    font: 14px/1.4 "Plex", "Helvetica Neue", Arial, sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  main { max-width: 1320px; margin: 0 auto; padding: 22px 28px 28px; display: grid; gap: 22px; }
+
+  /* silkscreen printing, as on a keyboard case or instrument panel */
+  .print { font: 10.5px/1.3 "Michroma", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--print); }
+
+  /* ---- keyboard ---- */
+  /* the keyboard is drawn from the connected keyboard's layout; the case image stretches to fit it */
+  #board { position: relative; width: 100%; --u: 40px; }
+  #case { position: absolute; left: 0; top: 0; border-style: solid; border-image-repeat: stretch; }
+  #badge { position: absolute; }
+  #lamps { position: absolute; display: flex; gap: calc(var(--u) * .75); }
+  .lampbox { position: relative; display: grid; justify-items: center; gap: calc(var(--u) * .06); }
+  .lampbox img { width: calc(var(--u) * .34); }
+  .lampbox span { font: calc(var(--u) * .12) "Michroma", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--print); }
+  #keys { position: absolute; inset: 0; }
+  #noDevice { position: absolute; left: 0; right: 0; text-align: center; color: #D7CFBC; font-size: 15px; }
+  .key { position: absolute; background-repeat: no-repeat; cursor: pointer; }
+  .key .lg {
+    position: absolute; white-space: nowrap; pointer-events: none;
+    font-family: "Plex", sans-serif; font-weight: 500; color: #2B2925;
+  }
+  .key.slate .lg { color: #ECE6D6; }
+  .key.hit .lg { color: var(--red); }
+  .key.slate.hit .lg { color: #FF8A6E; }
+  .key.sel .lg { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  .key.custom .lg::after { content: " •"; color: var(--red); }
+  .lampbox .lamp { position: absolute; top: 0; pointer-events: none; opacity: 0; transition: opacity .08s; }
+  .lamp.on { opacity: 1; filter: drop-shadow(0 0 5px var(--glow)) drop-shadow(0 0 12px var(--glow)); }
+
+  /* ---- panels ---- */
+  .row { display: grid; grid-template-columns: 430px 1fr; gap: 22px; align-items: start; }
+  @media (max-width: 900px) { .row { grid-template-columns: 1fr; } }
+  .panel {
+    border-style: solid; border-width: 20px; border-image: url("assets/panel.webp") 40 fill / 20px stretch;
+    padding: 14px 16px 16px;
+  }
+  .panel > .print:first-child { margin-bottom: 10px; }
+
+  /* depth diagram: drawn in the same cartoon style as the renders (flat fills, ink lines) */
+  #diagram { display: grid; grid-template-columns: 34px 82px 1fr; gap: 14px; }
+  #scale { position: relative; height: 340px; }
+  #scale span { position: absolute; right: 0; transform: translateY(-50%); font: 10px "Michroma", sans-serif; color: var(--print); }
+  #tube {
+    position: relative; height: 340px; background: #EFE6CF; border: 3.5px solid var(--ink); border-radius: 41px;
+    overflow: hidden; box-shadow: inset -10px 0 0 #D9CFB6, 4px 5px 0 rgba(0, 0, 0, .28);
+  }
+  #tube .fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: #E8A33D; border-bottom: 3.5px solid var(--ink); }
+  #tube.hit .fill { background: #46B95A; }
+  #tube .ln { position: absolute; left: -3px; right: -3px; transform: translateY(-50%); }
+  #lnAct { height: 8px; background: var(--red); border-top: 2.5px solid var(--ink); border-bottom: 2.5px solid var(--ink); }
+  #lnRel { height: 3px; background: repeating-linear-gradient(90deg, var(--ink) 0 7px, transparent 7px 12px); }
+  #lnPk { height: 4px; background: var(--ink); }
+  #limit {
+    position: absolute; left: 0; right: 0; bottom: 0; border-top: 3.5px solid var(--ink);
+    background: repeating-linear-gradient(135deg, #EFE6CF 0 7px, #B9AE95 7px 13px);
+  }
+  .tag { position: absolute; left: 100%; margin-left: 10px; transform: translateY(-50%); white-space: nowrap; font-weight: 700; font-size: 10.5px; letter-spacing: .12em; color: var(--print); }
+  .legend { display: grid; gap: 8px; align-content: start; padding-top: 6px; }
+  .legend span.sw { display: inline-block; width: 22px; height: 7px; margin-right: 8px; vertical-align: middle; border: 2px solid var(--ink); border-radius: 2px; }
+
+  /* vacuum fluorescent display */
+  .vfd {
+    border-style: solid; border-width: 17px; border-image: url("assets/display.webp") 34 fill / 17px stretch;
+    padding: 2px 6px; color: var(--amber); text-shadow: 0 0 4px var(--amber-glow), 0 0 10px var(--amber-glow);
+    font: 15px/1.55 "DSEG14", "Consolas", monospace; letter-spacing: .04em; text-transform: uppercase;
+    white-space: pre;
+  }
+  .vfd.small { font-size: 13px; border-width: 13px; border-image-width: 13px; padding: 0 4px; min-width: 96px; text-align: right; }
+  #readout { margin-top: 10px; }
+  #readout .big { font-size: 24px; line-height: 1.35; }
+
+  /* controls */
+  .controls { display: grid; gap: 18px; }
+  .ctl { display: grid; grid-template-columns: 215px 1fr auto; gap: 18px; align-items: center; min-height: 44px; }
+  .group { display: grid; gap: 14px; padding-top: 16px; border-top: 3px solid var(--ink); }
+  .group:first-of-type { border-top: 0; box-shadow: none; padding-top: 0; }
+
+  .fader { position: relative; height: 34px; cursor: pointer; touch-action: none; }
+  .fader .track {
+    position: absolute; inset: 0; border-style: solid; border-width: 0 20px;
+    border-image: url("assets/fader-track.webp") 0 40 fill / 0 20px stretch;
+  }
+  .fader .knob { position: absolute; top: -10px; width: 42px; height: 54px; transform: translateX(-50%); pointer-events: none; }
+  .fader.off { opacity: .45; cursor: default; }
+
+  .lockrow { display: flex; align-items: center; gap: 10px; }
+  /* rendered slide switch and push button */
+  .switch { width: 100px; height: 55px; flex: none; cursor: pointer; background: url("assets/switch-off.webp") center / contain no-repeat; }
+  .switch.on { background-image: url("assets/switch-on.webp"); }
+  .switch.busy { cursor: wait; opacity: .6; }
+  .button { width: 56px; height: 56px; flex: none; cursor: pointer; background: url("assets/button-up.webp") center / contain no-repeat; }
+  .button:active { background-image: url("assets/button-down.webp"); }
+  .btnrow { display: flex; align-items: center; gap: 10px; justify-self: end; }
+  .desc { color: var(--print); font-size: 13px; line-height: 1.4; }
+  .desc b { font: 10.5px "Michroma", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+  #foot { text-align: right; color: #8C857A; font: 10px "Michroma", sans-serif; letter-spacing: .08em; }
+</style>
+</head>
+<body>
+<main>
+  <section id="board">
+    <div id="case"></div>
+    <img id="badge" src="assets/badge.webp" alt="openactuation">
+    <div id="lamps">
+      <div class="lampbox"><img src="assets/lamp-off.webp" alt=""><img class="lamp" id="lamp-active" src="assets/lamp-green.webp" alt="" style="--glow:#3CFF6B"><span>active</span></div>
+      <div class="lampbox"><img src="assets/lamp-off.webp" alt=""><img class="lamp" id="lamp-paused" src="assets/lamp-amber.webp" alt="" style="--glow:#FF8A00"><span>paused</span></div>
+      <div class="lampbox"><img src="assets/lamp-off.webp" alt=""><img class="lamp" id="lamp-limit" src="assets/lamp-red.webp" alt="" style="--glow:#FF3B1F"><span>limit</span></div>
+    </div>
+    <div id="keys"></div>
+    <div id="noDevice" class="print">looking for a supported keyboard…</div>
+  </section>
+
+  <div class="row">
+    <section class="panel">
+      <div class="print">key depth</div>
+      <div id="diagram">
+        <div id="scale"></div>
+        <div id="tube">
+          <div class="fill"></div>
+          <div id="limit"></div>
+          <div class="ln" id="lnRel"></div>
+          <div class="ln" id="lnAct"></div>
+          <div class="ln" id="lnPk"></div>
+        </div>
+        <div class="legend desc">
+          <div><span class="sw" style="background:var(--red)"></span>press point</div>
+          <div><span class="sw" style="background:repeating-linear-gradient(90deg,var(--ink) 0 4px,#EFE6CF 4px 7px)"></span>release point</div>
+          <div><span class="sw" style="background:var(--ink)"></span>deepest this press</div>
+          <div><span class="sw" style="background:#E8A33D"></span>pressing</div>
+          <div><span class="sw" style="background:#46B95A"></span>registered</div>
+          <div><span class="sw" style="background:repeating-linear-gradient(135deg,#EFE6CF 0 3px,#B9AE95 3px 6px)"></span>past the sensor limit</div>
+        </div>
+      </div>
+      <div class="vfd" id="readout"><span class="big" id="rKey">PRESS A KEY</span>
+<span id="rLines"> </span></div>
+    </section>
+
+    <section class="panel controls">
+      <div class="vfd" id="status">STARTING</div>
+
+      <div class="group">
+        <div class="ctl">
+          <div class="print">actuation, all keys</div>
+          <div class="fader" id="fAct"></div>
+          <div class="vfd small" id="vAct"></div>
+        </div>
+        <div class="ctl">
+          <div class="print">release gap</div>
+          <div class="fader" id="fGap"></div>
+          <div class="vfd small" id="vGap"></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="ctl">
+          <div class="lockrow"><div class="switch" id="kOwn" title="Own actuation for the selected key"></div><div class="print">own</div></div>
+          <div class="fader off" id="fOwn"></div>
+          <div class="vfd small" id="vOwn"></div>
+        </div>
+        <div class="ctl">
+          <div class="desc"><b>selected key</b><br><span id="selName">click a key on the board</span></div>
+          <div class="desc" id="customList"></div>
+          <div class="btnrow"><div class="print">clear all</div><div class="button" id="kClear" title="Remove every key's own actuation"></div></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="ctl">
+          <div class="print">full travel</div>
+          <div class="fader" id="fFull"></div>
+          <div class="vfd small" id="vFull"></div>
+        </div>
+        <div class="desc">The depth that the keyboard's top reading (raw 255) stands for. Leave at 3.60 unless the millimetres look wrong.</div>
+        <div class="lockrow" id="macRow" hidden>
+          <div class="switch" id="kMac"></div>
+          <div class="desc"><b>Modifier keys</b><br>On: Ctrl is Command and Win is Control. Off: Ctrl is Control, Win is Command.</div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="lockrow">
+          <div class="switch" id="kStart"></div>
+          <div class="desc"><b>Start at login</b> <span id="startV"></span></div>
+        </div>
+        <div class="lockrow" id="adminRow" hidden>
+          <div class="switch" id="kAdmin"></div>
+          <div class="desc"><b>Admin windows</b><br>Keys also reach programs running as administrator. Windows asks once.</div>
+        </div>
+        <div class="lockrow">
+          <div class="switch" id="kPause"></div>
+          <div class="desc"><b>Pause</b><br>The keyboard types by itself until resumed.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div id="foot">openactuation <span id="ver"></span></div>
+</main>
+<script>
+const GAP = 0.06, TAPER = 0.11;   // keycap geometry of the renders, in key units
+const $ = id => document.getElementById(id);
+const send = m => window.ipc.postMessage(JSON.stringify(m));
+
+let ART = null;                   // art.json: how the renders are laid out
+let U = 40, K = 1;                // on-screen pixels per key unit, and per rendered pixel
+let deviceId, layout = null;      // the connected keyboard
+const keys = {};                  // key id -> {el, lg, size, x, y, w, h, frame, name}
+
+// ---- keyboard: drawn from the connected keyboard's layout ----
+const FULL_SIZE = {width: 22.5, height: 6.25};  // shown empty while no keyboard is connected
+
+/// The rendered keycap for a key size, or the nearest one for sizes that weren't rendered.
+function sizeFor(w, h) {
+  if (ART.sizes[`${w}x${h}`]) return ART.sizes[`${w}x${h}`];
+  let best = null, dist = Infinity;
+  for (const [name, size] of Object.entries(ART.sizes)) {
+    const [sw, sh] = name.split('x').map(Number);
+    const d = Math.abs(sw - w) + 4 * Math.abs(sh - h);
+    if (d < dist) { dist = d; best = size; }
+  }
+  return best;
+}
+
+function buildBoard(device, info) {
+  deviceId = device ? device.id : null;
+  layout = null;
+  for (const id of Object.keys(keys)) { keys[id].el.remove(); delete keys[id]; }
+  if (device) {
+    const ks = device.layout.keys;
+    layout = {keys: ks, width: Math.max(...ks.map(k => k.x + k.w)), height: Math.max(...ks.map(k => k.y + k.h))};
+    for (const lk of ks) {
+      const ki = info[lk.id] || {name: `key ${lk.id}`, legend: '', tone: 'dark'};
+      const size = sizeFor(lk.w, lk.h), slate = ki.tone !== 'light';
+      const el = document.createElement('div');
+      el.className = 'key' + (slate ? ' slate' : '');
+      el.style.backgroundImage = `url("assets/${size[slate ? 'slate' : 'ivory']}")`;
+      el.innerHTML = '<span class="lg"></span>';
+      el.firstChild.textContent = ki.legend;
+      el.title = ki.name;
+      el.onclick = () => select(String(lk.id));
+      $('keys').appendChild(el);
+      keys[lk.id] = {el, lg: el.firstChild, size, x: lk.x, y: lk.y, w: lk.w, h: lk.h, frame: -1, name: ki.name};
+    }
+  }
+  $('noDevice').hidden = !!device;
+  layoutBoard();
+}
+
+function layoutBoard() {
+  const c = ART.case, [wx0, wy0, wx1, wy1] = c.well, [mx, my] = c.wellMargin;
+  const L = wx0, T = wy0, R = c.w - wx1, B = c.h - wy1;   // image slices around the plate
+  const dims = layout || FULL_SIZE;
+  // the case spans its fixed borders plus the layout: solve for pixels per key unit
+  U = $('board').clientWidth / ((L + R) / ART.px + dims.width + 2 * mx);
+  K = U / ART.px;
+  const innerW = (dims.width + 2 * mx) * U, innerH = (dims.height + 2 * my) * ART.pitch * U;
+  const W = L * K + innerW + R * K, H = T * K + innerH + B * K;
+  Object.assign($('case').style, {
+    width: W + 'px', height: H + 'px',
+    borderWidth: `${T * K}px ${R * K}px ${B * K}px ${L * K}px`,
+    borderImageSource: `url("assets/${c.file}")`,
+    borderImageSlice: `${T} ${R} ${B} ${L} fill`,
+  });
+  $('board').style.height = H + 'px';
+  $('board').style.setProperty('--u', U + 'px');
+  Object.assign($('badge').style, {left: L * K + 0.1 * U + 'px', top: T * K * 0.18 + 'px', width: ART.badge.w * K + 'px'});
+  Object.assign($('lamps').style, {right: R * K + 0.4 * U + 'px', top: T * K * 0.22 + 'px'});
+  Object.assign($('noDevice').style, {top: T * K + innerH / 2 - 10 + 'px'});
+  const ox = L * K + c.origin[0] * K, oy = T * K + c.origin[1] * K;
+  for (const [id, k] of Object.entries(keys)) {
+    const rowCentre = k.y + (k.h - 1) / 2;
+    Object.assign(k.el.style, {
+      left: ox + (k.x - ART.pad) * U + 'px',
+      top: oy + rowCentre * ART.pitch * U - k.size.labelTop[0] * k.size.h * K + 'px',
+      width: k.size.w * K + 'px', height: k.size.h * K + 'px',
+      backgroundSize: `${ART.frames * 100}% 100%`,
+    });
+    Object.assign(k.lg.style, {left: (ART.pad + GAP / 2 + TAPER + 0.07) * U + 'px', fontSize: Math.max(8, 0.19 * U) + 'px'});
+    k.frame = -1; setFrame(id, 0);
+  }
+}
+
+function setFrame(id, f) {
+  const k = keys[id];
+  if (k.frame === f) return;
+  k.frame = f;
+  k.el.style.backgroundPosition = `${f / (ART.frames - 1) * 100}% 0`;
+  // legend near the top left of the key top, sinking with the key
+  k.lg.style.top = (k.size.labelTop[f] * k.size.h - 0.13 * ART.px) * K + 'px';
+}
+
+// ---- rendered controls ----
+function toggle(el, onFlip) {
+  el.set = on => el.classList.toggle('on', on);
+  el.onclick = () => { if (!el.classList.contains('busy')) onFlip(); };
+  return el;
+}
+
+function button(el, onPress) {
+  el.onclick = onPress;
+  return el;
+}
+
+
+
+function fader(el, min, max, step, onChange) {
+  el.innerHTML = '<div class="track"></div><img class="knob" src="assets/fader-knob.webp" alt="">';
+  const knob = el.lastChild, margin = 22;
+  el.value = min;
+  el.set = v => {
+    el.value = v;
+    const pct = (v - min) / (max - min);
+    knob.style.left = margin + pct * (el.clientWidth - 2 * margin) + 'px';
+  };
+  const fromPointer = e => {
+    const r = el.getBoundingClientRect();
+    const pct = Math.min(1, Math.max(0, (e.clientX - r.left - margin) / (r.width - 2 * margin)));
+    const v = Math.round((min + pct * (max - min)) / step) * step;
+    el.set(v); onChange(+v.toFixed(2));
+  };
+  el.onpointerdown = e => { if (el.classList.contains('off')) return; el.setPointerCapture(e.pointerId); fromPointer(e); };
+  el.onpointermove = e => { if (el.hasPointerCapture(e.pointerId)) fromPointer(e); };
+  el.setMax = m => { max = m; el.set(el.value); };
+  return el;
+}
+
+// ---- settings ----
+let S = {actuation_mm: 2.6, release_gap_mm: 0.3, full_travel_mm: 3.6, per_key: {}, mac_modifiers: 'standard', run_as_admin: true};
+let sel = null, startup = {enabled: false, admin: false}, busy = false, paused = false;
+const actOf = c => S.per_key[c] ?? S.actuation_mm;
+const mmOf = d => d / 255 * S.full_travel_mm;
+const fmt = v => v.toFixed(2) + ' MM';
+
+let saveTimer = null;
+function save() {
+  renderSettings();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => send({cmd: 'save', settings: S}), 150);
+}
+
+function renderSettings() {
+  $('fAct').setMax(S.full_travel_mm); $('fOwn').setMax(S.full_travel_mm);
+  $('fAct').set(S.actuation_mm); $('vAct').textContent = fmt(S.actuation_mm);
+  $('fGap').set(S.release_gap_mm); $('vGap').textContent = fmt(S.release_gap_mm);
+  $('fFull').set(S.full_travel_mm); $('vFull').textContent = fmt(S.full_travel_mm);
+  for (const [c, k] of Object.entries(keys)) k.el.classList.toggle('custom', c in S.per_key);
+  const custom = Object.keys(S.per_key);
+  $('customList').textContent = custom.length
+    ? 'Own actuation: ' + custom.map(c => `${keys[c]?.name ?? c} ${S.per_key[c].toFixed(2)}`).join(', ') : '';
+  const own = sel != null && sel in S.per_key;
+  $('selName').textContent = sel != null && keys[sel] ? keys[sel].name : 'click a key on the board';
+  $('kOwn').set(own);
+  $('fOwn').classList.toggle('off', !own);
+  $('fOwn').set(sel != null ? actOf(sel) : S.actuation_mm);
+  $('vOwn').textContent = own ? fmt(S.per_key[sel]) : '-';
+  const ctrlCmd = S.mac_modifiers === 'ctrl_is_command';
+  $('kMac').set(ctrlCmd);
+  $('kStart').set(startup.enabled);
+  const adminOn = startup.enabled ? startup.admin : S.run_as_admin;
+  $('kAdmin').set(adminOn);
+  for (const id of ['kStart', 'kAdmin']) $(id).classList.toggle('busy', busy);
+  $('startV').textContent = busy ? '(changing)' : '';
+  $('kPause').set(paused);
+  drawLines();
+}
+
+function select(id) {
+  if (sel != null && keys[sel]) keys[sel].el.classList.remove('sel');
+  sel = keys[id] ? id : null;
+  if (sel != null) keys[sel].el.classList.add('sel');
+  renderSettings();
+}
+
+// ---- depth diagram ----
+const EXT = 1.2;  // the tube runs 20% past the sensor limit, so "at the limit" never looks like "fully down"
+const at = mm => (Math.max(0, mm) / (S.full_travel_mm * EXT) * 100) + '%';
+const relOf = c => Math.max(0.1, actOf(c) - S.release_gap_mm);
+function drawLines() {
+  const key = focus ?? sel;
+  const act = key != null ? actOf(key) : S.actuation_mm;
+  $('lnAct').style.top = at(act);
+  $('lnRel').style.top = at(key != null ? relOf(key) : Math.max(0.1, act - S.release_gap_mm));
+  $('limit').style.height = (100 - 100 / EXT) + '%';
+  const sc = $('scale');
+  if (sc.dataset.f == S.full_travel_mm) return;
+  sc.dataset.f = S.full_travel_mm; sc.innerHTML = '';
+  for (let v = 0; v <= S.full_travel_mm * EXT + 1e-6; v += 0.5) {
+    const t = document.createElement('span'); t.style.top = at(v); t.textContent = v.toFixed(1);
+    sc.appendChild(t);
+  }
+}
+
+// ---- live data ----
+let depth = {}, held = new Set(), focus = null, dirty = true, limitUntil = 0;
+const curPeak = {}, lastPeak = {};
+
+function onLive(m) {
+  const next = m.d;
+  for (const k of Object.keys(next)) {
+    if (!(k in depth) && keys[k]) {               // a new press starts
+      curPeak[k] = 0;
+      if (focus !== k) { focus = k; select(k); }
+    }
+    curPeak[k] = Math.max(curPeak[k] || 0, next[k]);
+    if (next[k] >= 255) limitUntil = performance.now() + 400;
+  }
+  for (const k of Object.keys(depth)) if (!(k in next)) lastPeak[k] = curPeak[k];
+  depth = next; held = new Set(m.h.map(String)); dirty = true;
+}
+
+function frame() {
+  if (dirty) {
+    dirty = false;
+    for (const [c, k] of Object.entries(keys)) {
+      setFrame(c, Math.round((depth[c] || 0) / 255 * (ART.frames - 1)));
+      k.el.classList.toggle('hit', held.has(c));
+    }
+    if (focus != null && keys[focus]) {
+      const d = depth[focus] || 0, p = d ? curPeak[focus] : (lastPeak[focus] || 0);
+      $('tube').querySelector('.fill').style.height = at(mmOf(d));
+      $('tube').classList.toggle('hit', held.has(focus));
+      $('lnPk').style.top = at(mmOf(p));
+      drawLines();
+      $('rKey').textContent = keys[focus].name + (held.has(focus) ? '  ●' : '');
+      $('rLines').textContent =
+        `NOW  ${mmOf(d).toFixed(2)} MM   RAW ${String(d).padStart(3)}\n` +
+        `PEAK ${mmOf(p).toFixed(2)} MM   ${p >= 255 ? 'AT SENSOR LIMIT' : 'RAW ' + String(p).padStart(3)}\n` +
+        `SET  ${actOf(focus).toFixed(2)} MM   ${focus in S.per_key ? 'OWN' : 'ALL KEYS'}`;
+    }
+  }
+  $('lamp-limit').classList.toggle('on', performance.now() < limitUntil);
+  requestAnimationFrame(frame);
+}
+
+// ---- link to the app ----
+window.oa = {
+  state(j) {
+    const active = j.status === 'active';
+    $('status').textContent = j.status;
+    $('lamp-active').classList.toggle('on', active);
+    $('lamp-paused').classList.toggle('on', j.status.startsWith('paused'));
+    S = j.settings; startup = j.startup; busy = j.startupBusy; paused = j.paused;
+    $('ver').textContent = 'v' + j.version;
+    if ((j.device ? j.device.id : null) !== deviceId) buildBoard(j.device, j.keys || {});
+    $('macRow').hidden = j.platform !== 'macos';
+    $('adminRow').hidden = j.platform !== 'windows';
+    renderSettings();
+  },
+  live: onLive,
+  error(message) { $('status').textContent = message; },
+};
+
+fetch('assets/art.json').then(r => r.json()).then(art => {
+  ART = art;
+  buildBoard(null, {});
+  fader($('fAct'), 0.2, 3.6, 0.05, v => { S.actuation_mm = v; save(); });
+  fader($('fGap'), 0.05, 1, 0.05, v => { S.release_gap_mm = v; save(); });
+  fader($('fOwn'), 0.2, 3.6, 0.05, v => { if (sel != null && sel in S.per_key) { S.per_key[sel] = v; save(); } });
+  fader($('fFull'), 3, 4.5, 0.05, v => { S.full_travel_mm = v; save(); });
+  toggle($('kOwn'), () => {
+    if (sel == null) return;
+    if (sel in S.per_key) delete S.per_key[sel]; else S.per_key[sel] = S.actuation_mm;
+    save();
+  });
+  button($('kClear'), () => { S.per_key = {}; save(); });
+  toggle($('kMac'), () => { S.mac_modifiers = S.mac_modifiers === 'ctrl_is_command' ? 'standard' : 'ctrl_is_command'; save(); });
+  toggle($('kStart'), () => send({cmd: 'startup', enabled: !startup.enabled, admin: startup.enabled ? startup.admin : S.run_as_admin}));
+  toggle($('kAdmin'), () => {
+    const admin = !(startup.enabled ? startup.admin : S.run_as_admin);
+    if (startup.enabled) send({cmd: 'startup', enabled: true, admin});
+    else { S.run_as_admin = admin; save(); }
+  });
+  toggle($('kPause'), () => { paused = !paused; send({cmd: 'pause', paused}); renderSettings(); });
+  addEventListener('resize', () => { layoutBoard(); renderSettings(); });
+  renderSettings();
+  send({cmd: 'init'});
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>

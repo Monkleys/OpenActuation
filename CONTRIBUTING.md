@@ -1,0 +1,63 @@
+# Contributing
+
+## Bugs
+
+Include your OS, keyboard model, what happened, and the log:
+`%LOCALAPPDATA%\openactuation\data\openactuation.log` on Windows,
+`~/Library/Application Support/openactuation/openactuation.log` on macOS.
+Run with `--verbose` for more detail.
+
+## New keyboards
+
+See [docs/adding-a-keyboard.md](docs/adding-a-keyboard.md). If you can't write the driver, open an issue
+with the output of `openactuation probe <vid:pid>`.
+
+## Building
+
+```sh
+cargo build
+cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+When testing on real hardware, keep a second keyboard or a mouse nearby. Unplugging the keyboard always
+returns it to normal typing, and `openactuation stop` does the same without unplugging.
+
+## Standards
+
+**Tests.** Logic and parsers get unit tests next to the code, using captured reports where there are
+any. The main loop is tested in `crates/openactuation/tests` against the fakes in `tests/common`
+(keyboard, device source, OS layer); add a test there for any change to when the keyboard is taken over
+or handed back. A bug fix comes with a test that fails without it. Tests must not depend on timing
+beyond waiting for an event.
+
+**Errors.** Library crates return `openactuation_core::Error`, and the main loop acts on the kind
+(`NotFound`, `Disconnected`, ...). The app adds context with `anyhow` at its edges. Don't `unwrap`
+results from devices, files or the OS; use `app::lock`/`read`/`write` for shared state so one panicking
+thread doesn't take down the rest.
+
+**Logging.**
+
+| Level | For |
+| --- | --- |
+| error | A failure the user will notice |
+| warn | A problem that was recovered from |
+| info | State changes, once each (keyboard found, active, paused, stopped) |
+| debug | Detail for diagnosing (`--verbose`) |
+| trace | Key events. This records what is typed, so it's only enabled with `OA_LOG=trace` |
+
+Messages are lowercase and say what happened, including the error.
+
+**Comments.** Explain why, not what. No comments that restate the code.
+
+## Art
+
+The interface images in `crates/openactuation/ui/assets` were rendered in Blender. `art.json` in the same
+folder describes their layout (frame sizes, label positions, the edges of the key area). The icon drawing
+is `assets/icon-line.png`. If a keyboard needs a keycap size that isn't there, open an issue.
+
+## Releases
+
+Move the `Unreleased` changelog entries under a new version, set the version in the root `Cargo.toml`,
+and push a tag such as `v0.2.0`. The release workflow builds and uploads the binaries.

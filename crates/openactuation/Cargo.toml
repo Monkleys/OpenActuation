@@ -1,0 +1,57 @@
+[package]
+name = "openactuation"
+description = "Adjustable actuation for analog keyboards without the vendor's software (Windows, macOS and Linux)"
+keywords = ["keyboard", "analog", "actuation", "huntsman", "hall-effect"]
+categories = ["command-line-utilities", "hardware-support"]
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+openactuation-core.workspace = true
+openactuation-devices.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+ctrlc.workspace = true
+directories.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tao.workspace = true
+tray-icon.workspace = true
+wry.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+core-graphics.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
+
+[lints]
+workspace = true

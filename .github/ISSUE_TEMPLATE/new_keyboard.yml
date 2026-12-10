@@ -1,0 +1,22 @@
+name: Support for another keyboard
+description: Help add an analog keyboard that isn't supported yet
+labels: [new keyboard]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Keyboard model
+    validations:
+      required: true
+  - type: input
+    id: usb
+    attributes:
+      label: USB vendor and product ID
+      placeholder: "1532:0266"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: What you found
+      description: Captures, report formats, how it takes over and hands back typing. See docs/adding-a-keyboard.md.

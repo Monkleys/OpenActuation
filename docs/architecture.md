@@ -1,0 +1,35 @@
+# Architecture
+
+Three crates:
+
+- `openactuation-core`: key ids, layouts, the actuation engine, settings, errors, and the `Device` trait. No I/O.
+- `openactuation-devices`: HID access, keyboard detection, the drivers, and `probe`.
+- `openactuation`: the app, as a library (`src/lib.rs`) with a small command line (`src/main.rs`).
+
+## Flow
+
+1. `DeviceSource::detect` opens a connected keyboard that a driver supports.
+2. `app::run` takes it over unless it should pause: the driver's vendor app is running, the user paused,
+   or the OS won't accept typed keys (`Platform::input_ready`, the Windows lock screen).
+3. Depth reports go to the `Engine`, which compares each key with its press and release thresholds and
+   produces key events.
+4. A `Platform` sends them to the OS: `SendInput` on Windows, Quartz events on macOS.
+5. Typing is handed back on every exit path. On the engine thread this happens in `Drop`, which also
+   runs on a panic. A panic on another thread can end the process without unwinding the engine thread,
+   so a panic hook stops the engine and waits for the hand-back first.
+
+Keys are identified by USB HID usage (`KeyId`). Drivers translate their own codes into these, and the
+platform code translates them into scan codes or macOS key codes.
+
+Settings are stored per keyboard, by device id, with a default entry for new keyboards.
+
+## Settings window
+
+A system web view (WebView2, WebKit) showing `ui/index.html`, served from inside the binary. The engine
+runs on its own thread and shares status, live key depths, the device and the settings with the window
+through `app::Shared`. The keyboard drawing comes from the device's layout.
+
+## Single instance
+
+A named pipe (Windows) or Unix socket (macOS), restricted to the current user, keeps a second copy from
+starting and carries two commands: `show` and `quit`.

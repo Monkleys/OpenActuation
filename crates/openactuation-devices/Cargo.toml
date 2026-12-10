@@ -1,0 +1,19 @@
+[package]
+name = "openactuation-devices"
+description = "Keyboard drivers for openactuation: HID access, detection, and one module per supported analog keyboard"
+keywords = ["keyboard", "analog", "hid", "razer", "driver"]
+categories = ["hardware-support"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+openactuation-core.workspace = true
+hidapi.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true
